@@ -429,7 +429,7 @@ cJSON *apiApplyEdits(const cJSON *params, apiError_t *err)
 cJSON *apiNewSong(const cJSON *params, apiError_t *err)
 {
 	bool discard = false, keepSamples = false;
-	if (!apiCheckKeys(params, "", err, "discard_unsaved", "keep_samples", NULL) ||
+	if (!apiCheckKeys(params, "", err, "discard_unsaved", "keep_samples", "expect", NULL) ||
 		!apiGetOptBool(params, "discard_unsaved", &discard, err) ||
 		!apiGetOptBool(params, "keep_samples", &keepSamples, err))
 	{
@@ -438,6 +438,9 @@ cJSON *apiNewSong(const cJSON *params, apiError_t *err)
 
 	if (song->modified && !discard)
 		return apiFail(err, "UNSAVED", "the current song has unsaved changes");
+
+	if (song->modified && !apiCheckExpect(params, err))
+		return NULL;
 
 	snapshot_t *before = apiSnapshotTake();
 	if (before == NULL)

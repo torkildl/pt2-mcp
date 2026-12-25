@@ -470,3 +470,45 @@ def test_undo_leaves_other_samples_alone(tracker):
     for _ in range(3):
         tracker.keys.click_in_tracker(103, 71)
     assert api("list_samples")["samples"][0] == original
+
+
+def test_order_list_has_128_slots(api, tracker):
+    """The slots behind the end decide how many patterns are saved, and nothing old may stay in them."""
+    module = Module(order=[0, 5], patterns={5: {(0, 0): (428, 1, 0, 0)}}, samples=square_wave_module().samples)
+    data = bytearray(module.to_bytes())
+    data[950] = 1  # the song ends before pattern 5, which is still in the table and in the file
+    path = tracker.files / "tail.mod"
+    path.write_bytes(data)
+    api("load_module", path=str(path))
+    info = api("get_song_info")
+    assert info["order"] == [0] and info["patterns_saved"] == 6 and info["patterns_not_saved"] == []
+    api("save_module", path=str(tracker.files / "again.mod"))
+    assert (tracker.files / "again.mod").read_bytes()[952:1080] == bytes(data[952:1080])
+    reply = api("apply_edits", ops=[{"op": "order", "order": [0]}])
+    assert reply["patterns_not_saved"] == [5]
+
+
+def test_etag_covers_every_sample_setting(api):
+    api("set_sample_data", sample=1, data=base64.b64encode(bytes(range(100))).decode())
+    seen = set()
+    for change in ({"name": "a"}, {"volume": 3}, {"finetune": 2}, {"loop_length": 40}, {"loop_length": 60}, {"loop_start": 10}):
+        api("apply_edits", ops=[{"op": "sample", "sample": 1, **change}])
+        seen.add(api("list_samples")["samples"][0]["etag"])
+    assert len(seen) == 6
+
+
+def test_kept_samples_are_unsaved(api):
+    api("set_sample_data", sample=1, data=base64.b64encode(b"\x10\x20" * 50).decode())
+    api("new_song", discard_unsaved=True, keep_samples=True)
+    assert api("get_song_info")["modified"] is True
+    fails(api, "UNSAVED", "new_song")
+
+
+def test_humans_undo_key_takes_back_the_agents_change(tracker):
+    api = tracker.start_gui()
+    api("apply_edits", ops=[{"op": "cells", "pattern": 0, "cells": [[0, 1, 428, 1, 0, 0]]}])
+    before = cells_of(api, 0)
+    api("apply_edits", ops=[{"op": "clear_pattern", "pattern": 0}])
+    tracker.keys.press("Control_L+u")
+    time.sleep(0.2)
+    assert cells_of(api, 0) == before

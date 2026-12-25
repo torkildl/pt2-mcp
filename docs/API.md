@@ -71,7 +71,7 @@ Methods that change the song take `expect`: `{"patterns":{"3":etag}, "samples":{
   | `title` | `title`, at most 20 characters |
   | `sample` | `sample`, and any of `name` (at most 22 characters), `volume`, `finetune`, `loop_start`, `loop_length` |
 
-- `new_song {discard_unsaved?, keep_samples?}`. Without the flag, unsaved work gives `UNSAVED`.
+- `new_song {discard_unsaved?, keep_samples?, expect?}`. Without the flag, unsaved work gives `UNSAVED`. `expect` is only checked if there is unsaved work, so that nothing newer than the client has seen is discarded.
 
 A **change report** is `{changed, patterns:[{pattern, etag}], samples:[as list_samples], structure_etag?, previous_song_etag, song_etag, patterns_not_saved}` (only `{changed:false}` if nothing differs), listing what this request touched. After `new_song`, `load_module`, `undo` and `restore_checkpoint` it is instead the full `get_song_info` answer.
 
@@ -79,7 +79,7 @@ A **change report** is `{changed, patterns:[{pattern, etag}], samples:[as list_s
 
 Paths are absolute, resolved with symlinks followed, and must lie within a permitted directory. Files are written to a temporary file beside the target, checked, then renamed. Module names must end in `.mod` or start with `mod.`; exports must end in `.wav`.
 
-- `load_module {path, discard_unsaved?, truncate?}`. Samples too long for a slot (64 KiB unless `protracker.ini` says otherwise) give `TOO_LARGE` unless `truncate`. Unpacked modules with 31 samples and up to 4 channels only; the size is checked first.
+- `load_module {path, discard_unsaved?, truncate?, expect?}`. Samples too long for a slot (64 KiB unless `protracker.ini` says otherwise) give `TOO_LARGE` unless `truncate`. Unpacked modules with 31 samples and up to 4 channels only; the size is checked first.
 - `check_module {path}` → `{valid, problems, title, length, patterns, samples_used, channels, file_bytes, expected_bytes, samples_too_long}`, without loading. Samples that would be cut off are a problem.
 - `save_module {path, overwrite?, allow_pattern_loss?}` → `{path, bytes, patterns_not_saved}`.
 - `import_sample {sample, path, format?, downsample?, truncate?, expect?}` → change report plus `{source_rate, sample_rate, truncated}`. WAV, AIFF (8/16/32 bit) and IFF; `format:"raw"` for headerless signed 8-bit. `downsample` halves the rate (default: when above 22050 Hz). A sample too long for a slot is refused unless `truncate`.

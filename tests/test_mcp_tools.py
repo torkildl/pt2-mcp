@@ -1,4 +1,5 @@
 """M2-M6: the MCP server against the real tracker, over stdio. The acceptance test of the MVP is at the end."""
+import base64
 import json
 import os
 import signal
@@ -91,7 +92,7 @@ def test_invalid_arguments(server, tracker):
     fails(mcp, "title", "set_song_title", title="x" * 21)
     fails(mcp, "ASCII", "set_song_title", title="blåbær")
     fails(mcp, "Permitted:", "save_module", path="/etc/x.mod")
-    fails(mcp, "past the end", "set_sample_loop", sample=1, start=0, length=100)
+    fails(mcp, "past the end", "set_sample_loop", sample=1, loop_start=0, loop_length=100)
     assert mcp("get_song_structure")["patterns_with_content"] == [] and mcp("get_song_structure")["unsaved_changes"] is False
 
 
@@ -104,7 +105,7 @@ def test_editing_details(server, tracker):
     mcp("set_note", pattern=0, row=0, channel=1, note="---", sample=0)
     assert mcp("get_pattern", patterns=[0])["patterns"][0]["text"] == ""
     result = mcp("set_note", pattern=1, row=0, channel=4, period=113, effect="D64")
-    assert result["patterns_not_in_order_list"] == [1] and "decimal" in result["warnings"][0]
+    assert result["patterns_not_saved"] == [1] and "decimal" in result["warnings"][0]
     report = mcp("validate_module")
     assert report["valid"] is False and "would not be saved" in report["problems"][0]
     mcp("copy_pattern", from_pattern=1, to_pattern=2)
@@ -214,6 +215,120 @@ def test_song_must_be_looked_at_before_it_is_taken_back(server, tracker):
     fails(agent, "Nothing was done", "restore_checkpoint", id=checkpoint)
     agent("get_song_structure")
     assert agent("restore_checkpoint", id=checkpoint)["patterns_with_content"] == []
+
+
+def test_unknown_arguments_are_refused(server, tracker):
+    """The SDK would drop them: clear_pattern(channel=2) emptied the whole pattern."""
+    mcp = server()
+    for tool in mcp.request("tools/list")["tools"]:
+        assert tool["inputSchema"].get("additionalProperties") is False, tool["name"]
+        fails(mcp, "no_such_argument", tool["name"], no_such_argument=1)
+        for name, schema in tool["inputSchema"]["properties"].items():
+            described = "description" in schema or any("description" in option for option in schema.get("anyOf", []))
+            assert described or name in ("name", "title", "volume", "finetune", "id", "muted", "cells"), (tool["name"], name)
+
+
+def test_discarding_only_what_was_seen(server, tracker):
+    tracker.start_api()
+    human, agent = server(), server()
+    human("set_note", pattern=0, row=0, channel=1, note="C-2")
+    fails(agent, "unsaved changes", "new_song")
+    agent("get_song_structure")
+    human("set_note", pattern=8, row=0, channel=1, note="C-2")
+    fails(agent, "Nothing was done", "new_song", discard_unsaved=True)
+    agent("get_song_structure")
+    agent("new_song", discard_unsaved=True)
+    path = str(tracker.files / "a.mod")
+    agent("save_module", path=path)
+    server()("load_module", path=path, discard_unsaved=True)  # nothing is unsaved, so nothing needs to be read first
+
+
+def test_reading_some_rows(server, tracker):
+    tracker.start_api()
+    mcp = server()
+    mcp("set_note", pattern=4, row=50, channel=1, note="C-2")
+    assert mcp("get_pattern", patterns=[4], last_row=15)["patterns"] == [{"pattern": 4, "text": "", "other_rows_with_content": 1}]
+    fails(mcp, "first_row", "get_pattern", patterns=[4], first_row=10, last_row=0)
+    fails(mcp, "at most 4", "get_pattern", patterns=[0, 1, 2, 3, 4])
+
+
+def test_timed_out_edit(server, tracker):
+    """It may be carried out later. Then nothing may be overwritten or undone before the agent has looked again."""
+    tracker.start_api()
+    mcp = server()
+    mcp("set_song_title", title="early")  # so that nothing but the edit itself is asked for below
+    tracker.proc.send_signal(signal.SIGSTOP)
+    fails(mcp, "may still have been made", "set_song_title", title="late")
+    tracker.proc.send_signal(signal.SIGCONT)
+    time.sleep(0.3)
+    fails(mcp, "have not read", "set_order_list", order=[0, 0])
+    assert mcp("get_song_structure")["title"] == "late"
+    mcp("set_order_list", order=[0, 0])
+
+
+def test_every_remaining_tool(server, tracker):
+    """Those that the other tests do not use, or only to be refused."""
+    api = tracker.start_api()
+    mcp = server()
+    square = mcp("synthesize_sample", sample=1, kind="square")
+    assert square["looped"] and square["loop_length"] == 32
+    data = base64.b64decode(api("get_sample_data", sample=1)["data"])
+    assert sum(b < 128 for b in data) == 16, "a square wave is high half of the time"
+    off = mcp("set_sample_loop", sample=1, loop_length=0)
+    assert not off["looped"] and (off["loop_start"], off["loop_length"]) == (0, 2)
+    assert mcp("set_sample_loop", sample=1, loop_start=8, loop_length=16)["looped"]
+    fails(mcp, "loop_length", "set_sample_loop", sample=1)
+    assert mcp("set_sample_finetune", sample=1, finetune=-3)["finetune"] == -3
+    assert mcp("get_sample_info", sample=1)["finetune"] == -3
+    mcp("export_sample", sample=1, path=str(tracker.files / "x.wav"))
+    fails(mcp, "exists already", "export_sample", sample=1, path=str(tracker.files / "x.wav"))
+    imported = mcp("import_sample", sample=2, path=str(tracker.files / "x.wav"))
+    assert imported["original_pitch_note"] == "C-3" and imported["loop_start"] == 8
+    (tracker.files / "fast.wav").write_bytes(wav(struct.pack("<2000h", *[0, 9000] * 1000), rate=44100, bits=16))
+    assert mcp("import_sample", sample=3, path=str(tracker.files / "fast.wav"), downsample=False)["original_pitch_note"] is None
+
+    mcp("set_notes", cells=[{"pattern": 9, "row": 0, "channel": 1, "note": "C-2", "sample": 7}])
+    fails(mcp, "[9]", "save_module", path=str(tracker.files / "a.mod"))
+    mcp("save_module", path=str(tracker.files / "a.mod"), allow_pattern_loss=True)
+    mcp("set_order_list", order=[9, 9])
+    assert "Sample 7 is used but empty" in mcp("validate_module")["problems"][0]
+
+    assert mcp("play_pattern", pattern=5, row=60)["pattern"] == 5
+    assert mcp("solo_channel", channel=3)["muted"] == [True, True, False, True]
+    assert mcp("solo_channel")["muted"] == [False] * 4
+    state = mcp("set_playback_tempo", tempo=200, speed=3)
+    assert (state["tempo"], state["speed"]) == (200, 3)
+    mcp("stop")
+    mcp("set_playback_tempo", tempo=32, speed=31)  # slow, so that the row can be observed
+    assert mcp("play_song", position=1, row=20)["position"] == 1
+    assert mcp("get_playback_state")["row"] in (20, 21)
+    mcp("stop")
+    state = mcp("set_playback_position", pattern=5, row=7)
+    assert (state["pattern"], state["row"], state["playing"]) == (5, 7, False)
+
+    first, second = (mcp("create_checkpoint", label=label)["id"] for label in ("one", "two"))
+    mcp("delete_checkpoint", id=first)
+    assert mcp("list_checkpoints")["checkpoints"] == [{"id": second, "label": "two"}]
+    mcp("get_song_structure")
+    assert mcp("new_song", discard_unsaved=True, keep_samples=True)["samples_used"] == 3
+    assert mcp("new_song", discard_unsaved=True)["samples_used"] == 0
+    mcp("set_song_title", title="x")
+    api("apply_edits", ops=[{"op": "cells", "pattern": 0, "cells": [[0, 1, 0, 0, 15, 1]]}])
+    once = mcp("render_wav", path=str(tracker.files / "1.wav"))["seconds"]
+    assert mcp("render_wav", path=str(tracker.files / "2.wav"), loops=1, fade_seconds=1)["seconds"] == pytest.approx(2 * once, abs=0.2)
+
+
+def test_doubtful_effects_are_reported(server, tracker):
+    tracker.start_api()
+    mcp = server()
+    mcp("synthesize_sample", sample=1, kind="sine")
+    row = "{} | {} | --- 00 000 | --- 00 000 | {}"
+    text = "\n".join([row.format("00", "C-2 01 300", "--- 00 000"), row.format("08", "C-2 01 ED8", "--- 00 000"), row.format("20", "--- 00 F03", "--- 00 000"),
+                      row.format("40", "--- 00 EE1", "--- 00 D00")])
+    assert any("first row after the jump is skipped" in w for w in mcp("set_pattern", pattern=0, text=text)["warnings"])
+    warnings = "\n".join(mcp("validate_module")["warnings"])
+    for expected in ("row 0, channel 1: 3xx only slides", "row 8, channel 1: ED8 waits", "row 40: EEx", "second time it starts at 3. Put F06"):
+        assert expected in warnings, (expected, warnings)
 
 
 def test_mvp_scenario(server, tracker):

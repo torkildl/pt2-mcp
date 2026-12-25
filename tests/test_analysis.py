@@ -6,8 +6,9 @@ import time
 import wave
 
 import pytest
+from apiclient import ApiError
 from mcpclient import Mcp, ToolFailed
-from modfile import PERIODS, Module, square_wave_module
+from modfile import PERIODS, Module, Sample, square_wave_module
 from pt2_mcp import analysis, synth
 
 RATE = analysis.C2_RATE
@@ -106,7 +107,7 @@ def random_flow(seed: int) -> Module:
 
 
 def test_duration_agrees_with_the_renderer(tracker):
-    """The strongest check of the row walk: the tracker's own renderer must take exactly as long."""
+    """The tracker's own renderer must take exactly as long."""
     api = tracker.start_api(variant="release")
     for seed in range(25):
         module = random_flow(seed)
@@ -120,7 +121,117 @@ def test_duration_agrees_with_the_renderer(tracker):
         while (status := api("get_render_status"))["state"] == "running":
             time.sleep(0.005)
         assert status["state"] == "done"
-        assert steps[-1].start + steps[-1].seconds == pytest.approx(status["seconds"], abs=0.06), seed
+        assert steps[-1].start + steps[-1].seconds == pytest.approx(status["seconds"], abs=0.004), seed
+
+
+def rendered(tracker, api, module: Module, seconds: int = 60) -> tuple[dict, str, list, dict]:
+    path = tracker.files / "in.mod"
+    path.write_bytes(module.to_bytes())
+    api("load_module", path=str(path), discard_unsaved=True)
+    order = api("get_song_info")["order"]
+    numbers = sorted(set(order))
+    patterns = {p["pattern"]: p["cells"] for p in api("get_pattern", patterns=numbers)["patterns"]}
+    try:
+        status = api("start_render", path=str(tracker.files / "out.wav"), overwrite=True, max_seconds=seconds)
+    except ApiError as error:
+        assert error.code == "UNSUPPORTED"
+        status = {"state": "refused"}
+    while status["state"] == "running":
+        time.sleep(0.005)
+        status = api("get_render_status")
+    return status, str(tracker.files / "out.wav"), order, patterns
+
+
+@pytest.mark.parametrize("cells", [
+    {(5, 0): (0, 0, 13, 0), (5, 1): (0, 0, 14, 0xE1)}, {(5, 1): (0, 0, 13, 0), (5, 0): (0, 0, 14, 0xE1)},
+    {(5, 0): (0, 0, 13, 0x63), (5, 1): (0, 0, 14, 0xE1)}, {(5, 0): (0, 0, 13, 0x32), (5, 1): (0, 0, 14, 0xE3)},
+    {(5, 0): (0, 0, 11, 1), (5, 1): (0, 0, 14, 0xE2)}, {(2, 0): (0, 0, 14, 0x60), (5, 0): (0, 0, 14, 0x62), (5, 1): (0, 0, 14, 0xE1)},
+])
+def test_delay_with_a_jump_in_the_same_row(tracker, cells):
+    api = tracker.start_api(variant="release")
+    status, _, order, patterns = rendered(tracker, api, Module(order=[0, 1], patterns={0: cells, 1: {}}, samples=square_wave_module().samples))
+    steps, _ = analysis.walk(order, patterns)
+    seconds = steps[-1].start + steps[-1].seconds
+    if status["state"] == "done":
+        assert seconds == pytest.approx(status["seconds"], abs=0.004)
+    else:
+        assert status["state"] == "failed" and seconds > 60
+
+
+@pytest.mark.parametrize("part", range(4))
+def test_any_combination_of_flow_effects(tracker, part):
+    api = tracker.start_api(variant="release")
+    outcomes = []
+    for seed in range(15):
+        rng = random.Random(1000 * part + seed)
+        patterns = {n: {(rng.randrange(64), rng.randrange(4)): (0, 0, *rng.choice([
+            (11, rng.randrange(1, 6)), (13, rng.randrange(256)), (14, 0x60), (14, 0x60 + rng.randrange(4)), (14, 0xE0 + rng.randrange(4)),
+            (15, rng.randrange(1, 8)), (15, rng.randrange(90, 255))])) for _ in range(rng.choice([4, 12, 40]))} for n in range(3)}
+        module = Module(order=[rng.randrange(3) for _ in range(5)], patterns=patterns, samples=square_wave_module().samples)
+        status, _, order, patterns = rendered(tracker, api, module)
+        steps, _ = analysis.walk(order, patterns)
+        seconds = steps[-1].start + steps[-1].seconds
+        outcomes.append(status["state"])
+        if status["state"] == "done":
+            assert seconds == pytest.approx(status["seconds"], abs=0.004), seed
+        else:
+            assert seconds > 60, (seed, status)
+    assert outcomes.count("done") >= 8, outcomes
+
+
+def heard_percent(path: str) -> float:
+    """Full volume gives about 6000. After a cut, the filter of the emulated Amiga leaves a tail that dies away quickly."""
+    with wave.open(path) as file:
+        rate, data = file.getframerate(), array.array("h", file.readframes(file.getnframes()))[::2]
+    size = rate // 200
+    blocks = [max(map(abs, data[i:i + size])) > 1000 for i in range(0, len(data) - size, size)]
+    return 100 * sum(blocks) / len(blocks)
+
+
+TONE = (428, 1, 0, 0)
+
+
+@pytest.mark.parametrize(("cells", "speed"), [
+    ({(0, 0): TONE}, 6), ({(0, 0): (428, 1, 14, 0xC1)}, 6), ({(0, 0): (428, 1, 3, 5)}, 6), ({(0, 0): (428, 1, 14, 0xD8)}, 6),
+    ({(0, 0): (428, 1, 10, 0x0F)}, 1), ({(0, 0): (428, 1, 10, 0x04), (1, 0): (0, 0, 10, 4), (2, 0): (0, 0, 10, 4)}, 9),
+    ({(0, 0): (428, 2, 0, 0)}, 6), ({(0, 0): (428, 2, 9, 0x20)}, 6), ({(0, 0): (428, 2, 9, 0xF0)}, 6),
+    ({(0, 0): TONE, (8, 0): (0, 5, 12, 64)}, 6), ({(0, 0): TONE, (32, 0): (0, 0, 12, 0)}, 6), ({(0, 0): TONE, (32, 0): (428, 1, 14, 0xD8)}, 6),
+    ({(16, 0): (428, 1, 14, 0xD5), (20, 0): (0, 0, 14, 0xC0)}, 31), ({(r, 0): (428, 1, 14, 0xC3) for r in range(0, 64, 2)}, 6),
+])
+def test_activity_agrees_with_what_is_heard(tracker, cells, speed):
+    api = tracker.start_api(variant="release")
+    rng = random.Random(1)
+    noise = bytes(rng.choice((60, 196)) for _ in range(16000))
+    samples = [*square_wave_module().samples, Sample("long", noise)]
+    module = Module(patterns={0: {**cells, (0, 3): (0, 0, 15, speed)}}, samples=samples)
+    status, path, order, patterns = rendered(tracker, api, module, 600)
+    assert status["state"] == "done"
+    instruments = {1: analysis.Instrument(128, 64, True, 1 / 32), 2: analysis.Instrument(16000, 64, False, None)}
+    found = analysis.song_report(order, patterns, instruments)["channels"][0]["sounding_percent"]
+    assert found == pytest.approx(heard_percent(path), abs=3)
+
+
+def test_reports_survive_any_module():
+    for seed in range(60):
+        rng = random.Random(seed)
+        patterns = {n: [[rng.choice([0, 0, 113, 428, 856, 4095, 1]), rng.randrange(32), rng.randrange(16), rng.randrange(256)] if rng.random() < 0.3
+                        else [0, 0, 0, 0] for _ in range(256)] for n in range(3)}
+        instruments = {n: analysis.Instrument(rng.choice([2, 5000]), rng.randrange(65), rng.random() < 0.5, rng.choice([None, 0.03]), rng.randrange(-8, 8))
+                       for n in rng.sample(range(1, 32), 10)}
+        order = [rng.randrange(5) for _ in range(rng.choice([1, 9]))]
+        report = analysis.song_report(order, patterns, instruments)
+        assert all(0 <= channel["sounding_percent"] <= 100 for channel in report["channels"])
+        steps, _ = analysis.walk(order, patterns)
+        analysis.silent_notes(steps, patterns, instruments)
+
+
+def test_finetune_changes_the_pitch():
+    cells = {0: grid({(0, 0): (428, 1, 0, 0)})}
+    low, normal = (analysis.song_report([0], cells, {1: analysis.Instrument(32, 64, True, 1 / 32, finetune)}) for finetune in (-8, 0))
+    assert list(normal["pitch_classes_percent"]) == ["C"] and list(low["pitch_classes_percent"]) == ["B"]
+    wave_data = synth.looped_wave("sine")
+    assert analysis.sample_report(wave_data, (0, 32))["pitch"]["note_at_C-2"].startswith("C4")
+    assert analysis.sample_report(wave_data, (0, 32), -8)["pitch"]["note_at_C-2"].startswith("B3")
 
 
 def write_wav(path, left, right, rate=48000):
@@ -141,6 +252,10 @@ def test_wav_report(tmp_path):
     write_wav(path, [max(-32768, min(32767, 4 * v)) for v in tone], [-v for v in tone])
     report = analysis.wav_report(str(path))
     assert report["peak_db"] == 0 and report["clipped_values"] > 20000 and report["stereo_correlation"] < -0.8
+    for left, right in ((tone, [0] * 40000 + tone[:8000]), ([0] * 40000 + tone[:8000], tone)):
+        write_wav(path, left, right)
+        report = analysis.wav_report(str(path))
+        assert report["silence_at_start_seconds"] == report["silence_at_end_seconds"] == 0, "one channel sounds all the time"
     write_wav(path, [0] * 100, [0] * 100)
     assert analysis.wav_report(str(path))["silent"] is True
     path.write_bytes(b"RIFF")

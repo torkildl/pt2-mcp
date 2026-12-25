@@ -492,7 +492,7 @@ cJSON *apiLoadModule(const cJSON *params, apiError_t *err)
 	size_t size;
 	bool discard = false, truncate = false;
 
-	if (!apiCheckKeys(params, "", err, "path", "discard_unsaved", "truncate", NULL) ||
+	if (!apiCheckKeys(params, "", err, "path", "discard_unsaved", "truncate", "expect", NULL) ||
 		!apiGetOptBool(params, "truncate", &truncate, err) ||
 		!apiGetOptBool(params, "discard_unsaved", &discard, err) ||
 		!apiResolvePath(params, false, NULL, NULL, path, err))
@@ -502,6 +502,9 @@ cJSON *apiLoadModule(const cJSON *params, apiError_t *err)
 
 	if (song->modified && !discard)
 		return apiFail(err, "UNSAVED", "the current song has unsaved changes");
+
+	if (song->modified && !apiCheckExpect(params, err))
+		return NULL;
 
 	uint8_t *data = apiReadFile(path, MAX_MODULE_BYTES, &size, err);
 	if (data == NULL)

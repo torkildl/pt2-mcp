@@ -1,6 +1,6 @@
 """Pure Python parts: notation, effects, synthesis."""
 import pytest
-from pt2_mcp import effects, notation, synth
+from pt2_mcp import client, effects, notation, synth
 
 
 def test_all_notes_round_trip():
@@ -47,6 +47,9 @@ def test_bad_patterns(text, message):
 def test_effects():
     assert {code[0] for code in effects.EFFECTS} == set("0123456789ABCDEF")
     assert {code[1] for code in effects.EFFECTS if code[0] == "E"} == set("0123456789ABCDEF")
+    texts = {code: text for code, (_, text) in effects.EFFECTS.items()}
+    assert "D32 is row 32" in texts["Dxx"] and "Speed x, depth y" in texts["4xy"] and "E0x" in texts
+    assert effects.warning(11, 0x81, 4) is None and effects.warning(11, 0x84, 4)  # the jump counts modulo 128
     assert effects.reference("C40")[0]["name"] == "Set volume"
     assert effects.reference("e93")[0]["effect"] == "E9x"
     assert len(effects.reference()) == 31
@@ -64,3 +67,19 @@ def test_synthesis_is_deterministic_and_in_range():
         data = synth.percussion(kind, 0.1)
         assert data == synth.percussion(kind, 0.1) and len(data) % 2 == 0 and len(set(data)) > 20
         assert len(synth.percussion(kind, 5)) <= synth.MAX_LENGTH
+
+
+def test_where_trackers_are_looked_for(monkeypatch):
+    """Codex starts servers without XDG_RUNTIME_DIR, although the tracker has it."""
+    monkeypatch.setenv("XDG_RUNTIME_DIR", "/somewhere")
+    assert [str(p) for p in client.socket_directories()] == ["/somewhere/pt2-mcp"]
+    monkeypatch.delenv("XDG_RUNTIME_DIR")
+    monkeypatch.setattr("os.getuid", lambda: 1234)
+    assert [str(p) for p in client.socket_directories()] == ["/run/user/1234/pt2-mcp", "/tmp/pt2-mcp-1234"]
+
+
+def test_row_warnings():
+    for bad in ([(14, 0xE1), (13, 0)], [(11, 2), (14, 0xE3)], [(14, 0x62), (14, 0xE1)]):
+        assert effects.row_warning([*bad, (0, 0)])
+    for fine in ([(14, 0xE1), (12, 3)], [(14, 0xE0), (13, 0)], [(13, 0), (14, 0x62)]):
+        assert effects.row_warning([*fine, (0, 0)]) is None

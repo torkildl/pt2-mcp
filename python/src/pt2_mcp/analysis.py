@@ -32,31 +32,50 @@ MAX_AUDIO_SECONDS = 900
 
 @dataclass
 class Step:
+    """One row, including the time it is held by a pattern delay (EEx)."""
+
     position: int
     pattern: int
     row: int
     start: float  # seconds
     seconds: float
+    speed: int
+    ticks: int
 
 
 def walk(order: list[int], patterns: dict[int, list]) -> tuple[list[Step], str]:
     """The rows in the order in which they play once, with times, and how the song ends: "loops", "stops" (F00) or
-    "too_long". Follows src/pt2_replayer.c for speed, tempo, jumps, pattern loops and pattern delay in CIA timing."""
+    "too_long". Keeps the same state as tickReplayer() in src/pt2_replayer.c, in CIA timing, because its quirks decide what
+    is heard: a row that breaks and delays at once skips the row it breaks to, for instance."""
     steps: list[Step] = []
     speed, tempo, clock = 6, 125, 0.0
     loop_start, loop_count = [0] * CHANNELS, [0] * CHANNELS
     visited: set[tuple[int, int]] = set()
-    position = row = 0
+    position = row = break_row = 0
+    delay = new_delay = 0  # pattDelTime2, pattDelTime
+    wrapped = False
+    effects = [(0, 0)] * CHANNELS
     while len(steps) < MAX_ROWS:
-        pattern = order[position]
-        cells = patterns.get(pattern)
-        visited.add((position, row))
-        old_tempo, stop, jump, back, delay = tempo, False, None, None, 1
-        break_row = 0
-        for channel in range(CHANNELS):
-            _, _, command, param = cells[row * CHANNELS + channel] if cells else (0, 0, 0, 0)
+        reading = delay == 0  # otherwise the previous row is held
+        old_tempo, stop, jump, back = tempo, False, False, False
+        here = position
+        if reading:
+            visited.add((position, row))
+            cells = patterns.get(order[position])
+            effects = [tuple(cells[row * CHANNELS + c][2:]) if cells else (0, 0) for c in range(CHANNELS)]
+        for channel, (command, param) in enumerate(effects):
             high, low = param >> 4, param & 15
-            if command == 0xF:
+            if command == 0xE and high == 6:  # also while the row is held
+                if low == 0:
+                    loop_start[channel] = row
+                    continue
+                loop_count[channel] = low if loop_count[channel] == 0 else loop_count[channel] - 1
+                if loop_count[channel]:
+                    break_row, back = loop_start[channel], True
+                    visited -= {(position, r) for r in range(break_row, row + 1)}
+            elif not reading:
+                continue
+            elif command == 0xF:
                 if param == 0:
                     stop = True
                 elif param < 32:
@@ -64,35 +83,35 @@ def walk(order: list[int], patterns: dict[int, list]) -> tuple[list[Step], str]:
                 else:
                     tempo = param
             elif command == 0xB:
-                jump, break_row = (param - 1), 0
+                position, break_row, jump = param - 1, 0, True
             elif command == 0xD:
-                break_row = high * 10 + low if high * 10 + low < ROWS else 0
-                jump = position if jump is None else jump
-            elif command == 0xE and high == 0xE and low:
-                delay = low + 1
-            elif command == 0xE and high == 6:
-                if low == 0:
-                    loop_start[channel] = row
-                    continue
-                loop_count[channel] = low if loop_count[channel] == 0 else loop_count[channel] - 1
-                if loop_count[channel]:
-                    back = loop_start[channel]
-                    visited -= {(position, r) for r in range(back, row + 1)}
-        ticks = speed * delay
-        seconds = 2.5 / old_tempo + (ticks - 1) * 2.5 / tempo  # a new tempo works from the second tick
-        steps.append(Step(position, pattern, row, clock, seconds))
+                break_row, jump = high * 10 + low if high * 10 + low < ROWS else 0, True
+            elif command == 0xE and high == 0xE:
+                new_delay = low + 1
+        seconds = 2.5 / old_tempo + (speed - 1) * 2.5 / tempo  # a new tempo works from the second tick
+        if reading:
+            steps.append(Step(here, order[here], row, clock, seconds, speed, speed))
+        else:
+            steps[-1].seconds += seconds
+            steps[-1].ticks += speed
         clock += seconds
         if stop:
             return steps, "stops"
         row += 1
-        if back is not None:
-            row, break_row = back, 0
-        if row >= ROWS or jump is not None:
-            row = break_row
-            position = ((position if jump is None else jump) + 1) & 127
+        if new_delay:
+            delay, new_delay = new_delay, 0
+        if delay:
+            delay -= 1
+            if delay:
+                row -= 1
+        if back:
+            row, break_row = break_row, 0
+        if row >= ROWS or jump:
+            row, break_row = break_row, 0
+            position = (position + 1) & 127
             if position >= len(order):
-                return steps, "loops"
-        if (position, row) in visited:
+                position, wrapped = 0, True
+        if not delay and (wrapped or (position, row) in visited):
             return steps, "loops"
     return steps, "too_long"
 
@@ -238,50 +257,91 @@ class Instrument:
     volume: int
     looped: bool
     pitch: float | None  # cycles per byte
+    finetune: int = 0
 
 
-def activity(steps: list[Step], patterns: dict[int, list], instruments: dict[int, Instrument]) -> tuple[list[dict], list[float], bool]:
+def silent_notes(steps: list[Step], patterns: dict[int, list], instruments: dict[int, Instrument]) -> list[tuple[int, int, int, str]]:
+    """(pattern, row, channel, reason) for notes that never start, the first time each is played."""
+    found: dict[tuple[int, int, int], str] = {}
+    activity(steps, patterns, instruments, found)
+    return [(*place, reason) for place, reason in found.items()]
+
+
+def activity(steps: list[Step], patterns: dict[int, list], instruments: dict[int, Instrument],
+             silent: dict[tuple[int, int, int], str] | None = None) -> tuple[list[dict], list[float], bool]:
     """Per channel: how much of the time it sounds and with what. Also pitch class weights in seconds, and whether they come
-    from samples with a recognised pitch (otherwise from the note names)."""
+    from samples with a recognised pitch (otherwise from the note names). Tremolo and slides of pitch are not followed."""
     total = steps[-1].start + steps[-1].seconds if steps else 0.0
     tuned, named = [0.0] * 12, [0.0] * 12
     channels = []
     for channel in range(CHANNELS):
         sounding, by_sample, count, periods, commands = 0.0, Counter(), 0, [], Counter()
-        sample, period, volume, left = 0, 0, 0, 0.0
+        chosen = playing = period = volume = 0  # chosen: for the next note
+        left = 0.0  # seconds until the sound ends by itself
         for step in steps:
             new, number, command, param = patterns[step.pattern][step.row * CHANNELS + channel] if step.pattern in patterns else (0, 0, 0, 0)
+            high, low = param >> 4, param & 15
             if command or param:
                 commands[effect_name(command, param)] += 1
             if number:
-                sample = number
+                chosen = number
                 volume = instruments[number].volume if number in instruments else 0
+                if left == math.inf:  # the sounding loop is replaced by that of the new sample
+                    playing, tool = number, instruments.get(number)
+                    left = math.inf if tool and tool.looped else 0.0
+            begin, end = 0.0, step.seconds  # the part of the row in which this cell's sound is heard
             if new:
                 count += 1
                 periods.append(new)
-                period = new
-                if command not in (3, 5) or left <= 0:
-                    tool = instruments.get(sample)
-                    left = 0.0 if not tool or not tool.length else math.inf if tool.looped else tool.length * period / PAL_CLOCK
+                if command in (3, 5):
+                    if left > 0:
+                        period = new
+                    elif silent is not None:
+                        silent.setdefault((step.pattern, step.row, channel + 1),
+                                          f"{command:X}xx only slides a note that is already sounding, so this one is not heard")
+                elif command == 14 and high == 13 and low >= step.speed:
+                    if silent is not None:
+                        silent.setdefault((step.pattern, step.row, channel + 1),
+                                          f"ED{low:X} waits longer than the row lasts (speed {step.speed}), so the note is not heard")
+                else:
+                    if command == 14 and high == 13:
+                        begin = step.seconds * low / step.ticks
+                        if left > 0 and volume > 0:  # the old sound goes on until then
+                            sounding += min(left, begin)
+                            by_sample[playing] += min(left, begin)
+                    period, playing, tool = new, chosen, instruments.get(chosen)
+                    left = 0.0
+                    if tool and tool.length:
+                        skipped = param * 256 if command == 9 else 0
+                        left = math.inf if tool.looped else max(0, tool.length - skipped) * period / PAL_CLOCK / 2 ** (tool.finetune / 96)
+            before = volume
             if command == 0xC:
-                volume = min(param, 64)
-            elif command in (5, 6, 10) and param >> 4 == 0 or command == 14 and param >> 4 == 11:
-                volume = max(0, volume - (param & 15) * (1 if command == 14 else 5))
-            elif command in (5, 6, 10) or command == 14 and param >> 4 == 10:
-                volume = min(64, volume + (param & 15 if command == 14 else (param >> 4) * 5))
+                before = volume = min(param, 64)
+            elif command in (5, 6, 10):
+                slides = step.ticks - 1
+                volume = min(64, volume + high * slides) if high else max(0, volume - low * slides)
+            elif command == 14 and high == 10:
+                before = volume = min(64, volume + low)
+            elif command == 14 and high == 11:
+                before = volume = max(0, volume - low)
+            elif command == 14 and high == 12 and low < step.speed:
+                end, volume = step.seconds * low / step.ticks, 0
+            elif command == 14 and high == 9 and low and period and 0 < left < step.seconds:
+                left = step.seconds  # struck again and again
             if left > 0:
-                span = min(left, step.seconds)
-                left -= step.seconds
-                if volume > 0:
+                span = max(0.0, min(left, end - begin))
+                left -= step.seconds - begin
+                if max(before, volume) > 0 and span > 0 and period:
                     sounding += span
-                    by_sample[sample] += span
-                    steps_up = [0, param >> 4, param & 15] if command == 0 and param else [0]
-                    pitch = instruments[sample].pitch
+                    by_sample[playing] += span
+                    steps_up = [0, high, low] if command == 0 and param else [0]
+                    tool = instruments.get(playing)
                     for up in steps_up:
-                        weight = span * volume / 64 / len(steps_up)
+                        weight = span * (before + volume) / 128 / len(steps_up)
                         named[round(12 * math.log2(856 / period) + up) % 12] += weight
-                        if pitch:
-                            tuned[round(69 + 12 * math.log2(pitch * PAL_CLOCK / period / 440) + up) % 12] += weight
+                        if tool and tool.pitch:
+                            hertz = tool.pitch * PAL_CLOCK / period * 2 ** (tool.finetune / 96)
+                            tuned[round(69 + 12 * math.log2(hertz / 440) + up) % 12] += weight
         channels.append({"channel": channel + 1, "notes": count, "sounding_percent": round(100 * sounding / total) if total else 0,
                          "range": note_range(periods), "samples_percent": percentages(by_sample), "effects": dict(commands.most_common(8))})
     known = sum(tuned) > 0
@@ -333,24 +393,26 @@ def decibel(value: float) -> float | None:
     return round(20 * math.log10(value), 1) if value > 0 else None
 
 
-def sample_report(raw: bytes, loop: tuple[int, int] | None) -> dict:
+def sample_report(raw: bytes, loop: tuple[int, int] | None, finetune: int = 0) -> dict:
+    """Times and pitch are those heard at C-2, with the finetune."""
     data = array.array("b", raw).tolist()
     if not data:
         return {"empty": True}
     peak = max(max(data), -min(data)) / 128
     frequency = sample_pitch(data, loop)
+    rate = C2_RATE * 2 ** (finetune / 96)
     report = {
-        "seconds_at_C-2": round(len(data) / C2_RATE, 3), "looped": loop is not None, "peak_db": decibel(peak),
+        "seconds_at_C-2": round(len(data) / rate, 3), "looped": loop is not None, "peak_db": decibel(peak),
         "rms_db": decibel(math.sqrt(sumprod(data, data) / len(data)) / 128),
         "samples_at_limit": data.count(127) + data.count(-128), "dc_offset_percent": round(100 * sum(data) / len(data) / 128, 1),
         "pitch": None,
     }
     if loop:
-        report["loop_seconds_at_C-2"] = round(loop[1] / C2_RATE, 4)
+        report["loop_seconds_at_C-2"] = round(loop[1] / rate, 4)
         end = loop[0] + loop[1]
         report["loop_step_percent"] = round(100 * abs(data[end - 1] - data[loop[0]]) / 256)
     if frequency:
-        at_c2 = frequency * C2_RATE
+        at_c2 = frequency * rate
         report["pitch"] = {"hz_at_C-2": round(at_c2, 1), "note_at_C-2": describe_pitch(at_c2)}
     return report
 
@@ -387,9 +449,10 @@ def wav_report(path: str) -> dict:
                     if top == 32767 or bottom == -32768:
                         limit[c] += side.count(32767) + side.count(-32768)
                     if max(top, -bottom) > 32:  # about -60 dB
-                        if first is None:
-                            first = done + next(i for i, v in enumerate(side) if abs(v) > 32)
-                        last = done + count - next(i for i, v in enumerate(reversed(side)) if abs(v) > 32)
+                        starts = done + next(i for i, v in enumerate(side) if abs(v) > 32)
+                        ends = done + count - next(i for i, v in enumerate(reversed(side)) if abs(v) > 32)
+                        first = starts if first is None else min(first, starts)
+                        last = ends if last is None else max(last, ends)
                 if channels == 2:
                     cross += sumprod(*sides)
                 curve.append(decibel(math.sqrt(energy / (count * channels)) / 32768))

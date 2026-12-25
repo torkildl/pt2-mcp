@@ -32,6 +32,9 @@ def note_period(note: str) -> int:
     """"C-2", "C2", "C#2" or "Db2" -> period, "---" -> 0."""
     if note.strip() in (NO_NOTE, "..."):
         return 0
+    if note.strip().startswith("?"):
+        raise ValueError(f"{note!r} is not a note that can be written. It stands for a pitch outside the 36 notes, from a loaded file: "
+                         "change the other cells with set_notes, or choose a note from C-1 to B-3")
     match = NOTE_PATTERN.fullmatch(note.strip())
     if match:
         index = STEPS[match[1].upper()] + {"#": 1, "b": -1}.get(match[2], 0) + 12 * (int(match[3]) - 1)
