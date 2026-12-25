@@ -30,3 +30,11 @@ pt_pal_editor/vs2019_project/pt_pal_editor/x64/*
 *.iobj
 *.enc
 
+
+# pt2-mcp
+/.deps/
+/build/
+.venv/
+__pycache__/
+.pytest_cache/
+.ruff_cache/
