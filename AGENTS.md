@@ -14,9 +14,9 @@ The documentation in this repository is the project's memory. Do not rely on con
 | Path | Owner |
 |---|---|
 | `src/`, `release/`, `vs2026_project/`, `pt_pal_editor/`, `make-*.sh` | Upstream. Change as little as possible. |
-| `src/api/` (from M1) | Ours: the C side of the API |
+| `src/api/` | Ours: the C side of the API |
 | `python/` | Ours: the MCP server |
-| `tests/`, `scripts/`, `docs/`, `.github/` | Ours |
+| `tests/`, `scripts/`, `docs/`, `examples/`, `.github/` | Ours |
 
 ## Rules for C code
 
