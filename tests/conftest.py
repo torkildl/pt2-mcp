@@ -12,6 +12,9 @@ from apiclient import Api
 from xinput import Keyboard
 
 ROOT = pathlib.Path(__file__).resolve().parent.parent
+
+# A shell that starts the tests in the background lets them, and so the tracker, ignore this signal.
+signal.signal(signal.SIGINT, signal.default_int_handler)
 SANITIZER_MARKS = (b"ERROR: AddressSanitizer", b"runtime error:")
 
 

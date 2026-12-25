@@ -137,8 +137,9 @@ def test_human_cancels(tracker):
     api = tracker.start_gui()
     before = tracker.screenshot()
     load(tracker, api, {0: {(0, 0): (PERIODS[0], 1, 15, 31), (1, 1): (0, 0, 15, 32)}}, [0] * 128)
-    clean = tracker.screenshot()
-    assert clean != before
+    end = time.monotonic() + 5
+    while tracker.screenshot() == before:  # until the song has been drawn
+        assert time.monotonic() < end
     api("start_render", path=str(tracker.files / "x.wav"), loops=50, max_seconds=3600)
     tracker.keys.click_in_tracker(220, 88)
     assert wait(api, 10)["state"] == "cancelled"
