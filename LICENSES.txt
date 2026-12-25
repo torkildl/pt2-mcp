@@ -5,3 +5,4 @@ src\LICENSE.txt
 
 miniflac: "src\smploaders\miniflac license.txt"
 SDL2: vs2019_project\pt2-clone\sdl\LICENSE.txt
+cJSON 1.7.19: "src\api\third_party\cJSON license.txt" (only in builds with PT2_MCP_API)
