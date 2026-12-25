@@ -32,9 +32,12 @@ class TrackerError(Exception):
         self.data = data or {}
 
 
-def socket_directory() -> pathlib.Path:
+def socket_directories() -> list[pathlib.Path]:
+    """Where trackers put their sockets. Some clients (Codex) start us without XDG_RUNTIME_DIR, although the tracker has it."""
     runtime = os.environ.get("XDG_RUNTIME_DIR", "")
-    return pathlib.Path(runtime, "pt2-mcp") if runtime.startswith("/") else pathlib.Path(f"/tmp/pt2-mcp-{os.getuid()}")
+    if runtime.startswith("/"):
+        return [pathlib.Path(runtime, "pt2-mcp")]
+    return [pathlib.Path(f"/run/user/{os.getuid()}/pt2-mcp"), pathlib.Path(f"/tmp/pt2-mcp-{os.getuid()}")]
 
 
 def connect(path: pathlib.Path) -> socket.socket | None:
@@ -50,17 +53,20 @@ def connect(path: pathlib.Path) -> socket.socket | None:
 
 def open_tracker() -> tuple[pathlib.Path, socket.socket]:
     wanted = os.environ.get("PT2_MCP_SOCKET")
-    paths = [pathlib.Path(wanted)] if wanted else sorted(socket_directory().glob("*.sock"))
+    paths = [pathlib.Path(wanted)] if wanted else [path for folder in socket_directories() for path in sorted(folder.glob("*.sock"))]
     found = [(path, sock) for path in paths if (sock := connect(path))]
     if len(found) == 1:
         return found[0]
     for _, sock in found:
         sock.close()
+    if not found and wanted:
+        raise TrackerError("NO_TRACKER", f"No tracker listens on {wanted}, which PT2_MCP_SOCKET names in this MCP server's settings. "
+                                         "Ask the user to correct or remove that setting.")
     if not found:
         raise TrackerError("NO_TRACKER", f"No running tracker found. {START_HELP}")
-    names = ", ".join(path.stem for path, _ in found)
-    raise TrackerError("NO_TRACKER", f"Several trackers are running (process IDs {names}). Ask the user to close all but one, "
-                                     "or to set PT2_MCP_SOCKET to the socket of the right one.")
+    names = ", ".join(str(path) for path, _ in found)
+    raise TrackerError("NO_TRACKER", f"Several trackers are running: {names}. Ask the user to close all but one, "
+                                     "or to set PT2_MCP_SOCKET to the right one of these.")
 
 
 class Tracker:
