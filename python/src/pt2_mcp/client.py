@@ -70,6 +70,14 @@ class Tracker:
         self.empty: dict[str, str] = {}
         self.seen: dict[tuple[str, int], str] = {}  # ("pattern", 3), ("sample", 1), ("structure", 0), ("song", 0) -> etag
 
+    def call_quietly(self, method: str, **params) -> dict:
+        """As call, for data that the agent does not get to see: it still has to read that before changing it."""
+        with self.lock:
+            seen = dict(self.seen)
+            result = self.call(method, **params)
+            self.seen = seen
+            return result
+
     def call(self, method: str, **params) -> dict:
         """Send one request. Raises TrackerError for every kind of failure."""
         with self.lock:

@@ -37,3 +37,9 @@ All dated 2026-12-25. New decisions are added at the end; replaced ones are mark
 **D17. FLAC import is refused.** Upstream's decoder call can write past its buffers when a frame claims more channels than the header, and past the sample slot for long files. WAV, AIFF and IFF files are checked before upstream's loaders see them.
 
 **D18. Edits only while playback is stopped, for now.** Required by the brief for the first version. The audio lock would allow more, see ROADMAP, Later.
+
+**D19. Analysis in Python without NumPy.** The song walk, key and pitch estimates and WAV levels need no more than the standard library and take well under a second for ordinary songs. `analyze_rendered_audio` reads the WAV file in Python, after checking the path against the tracker's permitted directories.
+
+**D20. The MCP server remembers what the agent has seen.** Every write carries the etags of the last read, and anything never read is expected to be empty. The agent does not have to handle etags, and cannot forget them. Data that is only fetched for analysis does not count as seen.
+
+**D21. A small synthesiser for samples (`synthesize_sample`).** Not in the brief, but without it an agent cannot make any sound unless the user supplies files. Waveforms and simple drums only, deterministic.

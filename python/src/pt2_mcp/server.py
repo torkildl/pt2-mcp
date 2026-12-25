@@ -3,10 +3,13 @@
 from __future__ import annotations
 
 import base64
+import contextlib
 import functools
 import logging
 import math
+import os
 import sys
+import time
 from collections.abc import Callable
 from typing import Annotated, Any, Literal
 
@@ -15,7 +18,7 @@ from mcp.server.mcpserver.exceptions import ToolError
 from mcp.types import ToolAnnotations
 from pydantic import BaseModel, ConfigDict, Field
 
-from pt2_mcp import __version__, effects, notation, synth
+from pt2_mcp import __version__, analysis, effects, notation, synth
 from pt2_mcp.client import Tracker, TrackerError
 
 INSTRUCTIONS = """\
@@ -89,14 +92,14 @@ def explain(error: TrackerError) -> str:
     return error.message
 
 
-def tool(annotations: ToolAnnotations) -> Callable:
-    """Register a tool whose expected failures become readable tool errors."""
+def tool(annotations: ToolAnnotations, waits: bool = False) -> Callable:
+    """Register a tool whose expected failures become readable tool errors. One tool runs at a time, except those that wait."""
 
     def register(function: Callable[..., Any]) -> Callable[..., Any]:
         @functools.wraps(function)
         def wrapped(*args: Any, **kwargs: Any) -> Any:
             try:
-                with tracker.lock:
+                with contextlib.nullcontext() if waits else tracker.lock:
                     return function(*args, **kwargs)
             except TrackerError as error:
                 raise ToolError(explain(error)) from None
@@ -587,6 +590,127 @@ def delete_checkpoint(id: Annotated[int, Field(ge=1)]) -> dict[str, Any]:
     """Forget a checkpoint."""
     tracker.call("delete_checkpoint", id=id)
     return {"deleted": id}
+
+
+# --- rendering and analysis ---
+
+
+def render_view(status: dict) -> dict[str, Any]:
+    result = dict(status)
+    if status["state"] == "running":
+        result["next"] = "Use get_render_status to follow it, or cancel_render"
+    return result
+
+
+@tool(REPLACE, waits=True)
+def render_wav(
+    path: FilePath,
+    overwrite: bool = False,
+    loops: Annotated[int, Field(ge=0, le=50, description="How many extra times to play the song")] = 0,
+    fade_seconds: Annotated[int, Field(ge=0, le=60, description="Fade out at the end")] = 0,
+    max_seconds: Annotated[int, Field(ge=1, le=3600, description="Give up if the song is longer than this")] = 600,
+    wait_seconds: Annotated[int, Field(ge=0, le=50, description="How long to wait for the result before returning")] = 40,
+) -> dict[str, Any]:
+    """Write the whole song to a 16-bit stereo WAV file, much faster than real time. The name must end in .wav.
+    The tracker cannot be edited or played meanwhile. Muted channels are silent in the file too. F00 does not end a render.
+    Afterwards, analyze_rendered_audio gives levels and clipping."""
+    muted = tracker.call("get_playback_state")["muted"]
+    status = tracker.call("start_render", path=path, overwrite=overwrite, loops=loops, fade_seconds=fade_seconds, max_seconds=max_seconds)
+    deadline = time.monotonic() + wait_seconds
+    while status["state"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.1)
+        status = tracker.call("get_render_status")
+    if status["state"] == "failed":
+        raise ToolError(f"No file was written: {status['message']}")
+    result = render_view(status)
+    if any(muted):
+        result["warning"] = f"These channels are muted and not in the file: {[n for n, m in enumerate(muted, 1) if m]}"
+    return result
+
+
+@tool(READ, waits=True)
+def get_render_status() -> dict[str, Any]:
+    """How far render_wav has come: running, done, failed or cancelled."""
+    return render_view(tracker.call("get_render_status"))
+
+
+@tool(CONTROL, waits=True)
+def cancel_render() -> dict[str, Any]:
+    """Stop a render that is running. No file is written."""
+    status = tracker.call("cancel_render")
+    deadline = time.monotonic() + 5
+    while status["state"] == "running" and time.monotonic() < deadline:
+        time.sleep(0.05)
+        status = tracker.call("get_render_status")
+    return status
+
+
+def read_patterns(numbers: list[int]) -> dict[int, list]:
+    """Cells for analysis. The agent does not see them, so this does not count as having read the patterns."""
+    result = {}
+    for start in range(0, len(numbers), 16):
+        for item in tracker.call_quietly("get_pattern", patterns=numbers[start:start + 16])["patterns"]:
+            result[item["pattern"]] = item["cells"]
+    return result
+
+
+def read_sample(info: dict) -> tuple[bytes, tuple[int, int] | None]:
+    data = base64.b64decode(tracker.call_quietly("get_sample_data", sample=info["sample"])["data"])
+    return data, (info["loop_start"], info["loop_length"]) if info["looped"] else None
+
+
+def read_song() -> tuple[list[int], dict[int, list], dict[int, analysis.Instrument]]:
+    info = tracker.call_quietly("get_song_info")
+    instruments = {}
+    for item in tracker.call_quietly("list_samples")["samples"]:
+        if item["length"]:
+            data, loop = read_sample(item)
+            pitch = analysis.sample_pitch([b - 256 if b > 127 else b for b in data], loop)
+            instruments[item["sample"]] = analysis.Instrument(item["length"], item["volume"], item["looped"], pitch)
+    return info["order"], read_patterns([item["pattern"] for item in info["patterns"]]), instruments
+
+
+@tool(READ)
+def analyze_pattern(pattern: Pattern) -> dict[str, Any]:
+    """Notes, rhythm (x marks a row with a note), samples, effects and repetition in one pattern."""
+    return {"pattern": pattern, **analysis.pattern_report(read_patterns([pattern])[pattern])}
+
+
+@tool(READ)
+def analyze_song() -> dict[str, Any]:
+    """The whole song as it plays once: duration, estimated key, use of channels, samples and effects, repeated and unused
+    patterns. The key is a statistical estimate; look at its confidence and alternatives."""
+    return analysis.song_report(*read_song())
+
+
+@tool(READ)
+def get_channel_activity() -> dict[str, Any]:
+    """How much of the song each channel sounds, with which samples, notes and effects. Useful to find room for more."""
+    order, patterns, instruments = read_song()
+    steps, _ = analysis.walk(order, patterns)
+    return {"channels": analysis.activity(steps, patterns, instruments)[0],
+            "muted": tracker.call("get_playback_state")["muted"]}
+
+
+@tool(READ)
+def analyze_sample(sample: SampleNumber) -> dict[str, Any]:
+    """Duration, levels, loop and estimated pitch of a sample. Pitch is given for the note C-2, and is null for noise,
+    drums and other sounds without one steady pitch. A chord may be reported as its root, some octaves down."""
+    info = tracker.call_quietly("list_samples")["samples"][sample - 1]
+    return {"sample": sample, "name": info["name"], **(analysis.sample_report(*read_sample(info)) if info["length"] else {"empty": True})}
+
+
+@tool(READ)
+def analyze_rendered_audio(path: FilePath) -> dict[str, Any]:
+    """Levels, clipping, silence, stereo and loudness over time of a WAV file made with render_wav. Decibels are relative
+    to full scale: peak 0 with many clipped values means it is too loud; null is silence."""
+    real = os.path.realpath(path)
+    roots = tracker.call("get_capabilities")["roots"]
+    if not os.path.isabs(path) or not any(os.path.commonpath([real, root]) == root for root in roots):
+        raise ValueError(f"The file must be in one of these directories: {', '.join(roots) or '(none)'}")
+    if not os.path.isfile(real):
+        raise ValueError(f"There is no file {path}")
+    return analysis.wav_report(real)
 
 
 def main() -> None:
