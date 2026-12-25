@@ -94,6 +94,11 @@ void apiTempName(const char *path, char *out); // out: PATH_MAX
 
 uint8_t *apiReadFile(const char *path, size_t maxBytes, size_t *size, apiError_t *err); // malloc'ed, NULL on failure
 
+// ---- rendering (api_render.c) ----
+
+void apiRenderPoll(void);
+void apiRenderStop(void);
+
 // ---- dispatch (api.c) ----
 
 typedef cJSON *(*apiHandler_t)(const cJSON *params, apiError_t *err);
@@ -125,3 +130,6 @@ cJSON *apiStopPlayback(const cJSON *params, apiError_t *err);
 cJSON *apiSetPosition(const cJSON *params, apiError_t *err);
 cJSON *apiSetMutes(const cJSON *params, apiError_t *err);
 cJSON *apiSetTempo(const cJSON *params, apiError_t *err);
+cJSON *apiStartRender(const cJSON *params, apiError_t *err);
+cJSON *apiGetRenderStatus(const cJSON *params, apiError_t *err);
+cJSON *apiCancelRender(const cJSON *params, apiError_t *err);

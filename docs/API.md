@@ -33,6 +33,7 @@ Between the tracker (server, `src/api/`) and the MCP server (client, `python/`).
 | `CONFLICT` | Content is not what the client expected. `data.changed` lists what differs |
 | `UNSAVED` | Would discard unsaved work |
 | `PATTERN_LOSS` | Saving would leave out patterns. `data.patterns` lists them |
+| `UNSUPPORTED` | The song cannot be rendered |
 | `EXISTS`, `NOT_FOUND`, `FORBIDDEN`, `IO`, `FORMAT` | File exists; file or object missing; outside the allowed directories; read/write failure; not a usable file |
 | `UNSAFE` | Refused because upstream would misbehave (UPSTREAM U3) |
 | `INTERNAL` | Out of memory or a bug |
@@ -106,4 +107,10 @@ They live as long as the tracker runs and are not a replacement for saving.
 
 ## Rendering [M7]
 
-- `start_render {path, overwrite?, loops?, fade_seconds?, max_seconds?}`, `get_render_status {}`, `cancel_render {}`. One at a time. Status is `{state:"idle"|"running"|"done"|"failed"|"cancelled", percent, path, seconds, message}`.
+`start_render {path, overwrite?, loops? 0-50, fade_seconds? 0-60, max_seconds? 1-3600, default 600}`, `get_render_status {}` and `cancel_render {}` all return the status: `{state:"idle"}`, or `{state:"running"|"done"|"failed"|"cancelled", path, seconds, sample_rate, percent (while running), message (if failed)}`.
+
+- The file is written beside the destination under a temporary name and appears there only when it is complete. Longer than `max_seconds`, cancelled (also by the human's CANCEL button), or a full disk: no file.
+- `UNSUPPORTED` if the renderer cannot handle the song (UPSTREAM, U3) or the song never ends.
+- While it runs, everything but reading and the two other calls gives `BUSY` with reason `rendering`.
+- Sample data that `EFx` or `E8x` altered during the render is put back. Mutes, stereo separation, Amiga model and filter apply as in upstream; `F00` does not end a render.
+- The same song gives identical files, except that the first note a channel ever plays after program start begins a fraction of a sample off.

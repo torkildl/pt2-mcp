@@ -61,6 +61,9 @@ static const method_t methods[] =
 	{ "create_checkpoint", apiCreateCheckpoint, IDLE },
 	{ "restore_checkpoint", apiRestoreCheckpoint, IDLE },
 	{ "delete_checkpoint", apiDeleteCheckpoint, ALWAYS },
+	{ "start_render", apiStartRender, IDLE },
+	{ "get_render_status", apiGetRenderStatus, ALWAYS },
+	{ "cancel_render", apiCancelRender, ALWAYS },
 };
 
 #define NUM_METHODS (sizeof (methods) / sizeof (methods[0]))
@@ -411,7 +414,10 @@ void apiStart(void)
 void apiPoll(void)
 {
 	if (enabled && !inCall)
+	{
+		apiRenderPoll();
 		apiSocketPoll();
+	}
 }
 
 void apiStop(void)
@@ -421,6 +427,7 @@ void apiStop(void)
 
 	enabled = false;
 	apiSocketClose();
+	apiRenderStop();
 	apiFileFree();
 	apiHistoryFree();
 }
