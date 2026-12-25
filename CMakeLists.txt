@@ -19,7 +19,14 @@ file(GLOB pt2-clone_SRC
 	"${pt2-clone_SOURCE_DIR}/src/gfx/*.c"
 )
 
-add_executable(pt2-clone ${pt2-clone_SRC})
+option(PT2_MCP_API "Build the local JSON API used by the MCP server (POSIX only)" OFF)
+if(PT2_MCP_API)
+	file(GLOB pt2-api_SRC "${pt2-clone_SOURCE_DIR}/src/api/*.c" "${pt2-clone_SOURCE_DIR}/src/api/third_party/*.c")
+	set_source_files_properties(${pt2-api_SRC} PROPERTIES COMPILE_OPTIONS "-fno-fast-math")
+	add_definitions(-DPT2_MCP_API -DCJSON_NESTING_LIMIT=16)
+endif()
+
+add_executable(pt2-clone ${pt2-clone_SRC} ${pt2-api_SRC})
 target_include_directories(pt2-clone SYSTEM PRIVATE ${SDL2_INCLUDE_DIRS})
 
 if("${SDL2_LIBRARIES}" STREQUAL "")

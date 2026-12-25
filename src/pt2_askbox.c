@@ -12,6 +12,9 @@
 #include "pt2_pat2smp.h"
 #include "pt2_askbox.h"
 #include "pt2_posed.h"
+#ifdef PT2_MCP_API
+#include "api/api.h"
+#endif
 
 #define INIT_BUTTONS(num, abortRetVal, defRetVal) \
 d.numButtons = num; \
@@ -162,6 +165,11 @@ uint32_t askBox(uint32_t dialogType, const char *statusText)
 	ASSERT(dialogType < ASKBOX_NUM);
 	if (dialogType >= ASKBOX_NUM)
 		return ASKBOX_NO;
+
+#ifdef PT2_MCP_API
+	if (apiAnswersDialog(dialogType, &returnValue))
+		return returnValue;
+#endif
 
 	editor.errorMsgActive = false;
 	editor.errorMsgBlock = false;
@@ -445,6 +453,9 @@ uint32_t askBox(uint32_t dialogType, const char *statusText)
 		}
 
 		updateMouseCounters();
+#ifdef PT2_MCP_API
+		apiPoll();
+#endif
 		renderFrame2();
 		flipFrame();
 		endFPSCounter();

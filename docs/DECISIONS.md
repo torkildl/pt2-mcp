@@ -27,3 +27,13 @@ All dated 2026-12-25. New decisions are added at the end; replaced ones are mark
 **D12. Compile-time switch `PT2_MCP_API`, on in our builds.** Upstream's own build scripts do not list our files and must keep working; without the switch the program is upstream's.
 
 **D13. Dependencies unpacked into `.deps/`.** `sudo` was not authorised. Works on Debian and Ubuntu; others install SDL2 headers normally.
+
+**D14. The API uses explicit method names and no handshake.** *Changes the first specification.* The owner's development brief names the operations (`get_pattern`, `play_song`, ...), so API and MCP tools use the same words, and `hello` is replaced by `get_version` and `get_capabilities`. With no handshake each request stands alone, and a client can reconnect freely after a tracker restart.
+
+**D15. Undo and checkpoints keep whole songs.** *Replaces the cell journal of D7; the content hashes stay.* A song without sample data is 150 kB, so copying it takes well under a frame, and one mechanism serves undo, checkpoints, failed imports, `new_song` and `load_module`. A journal of cells could have undone an agent's change while keeping later human changes elsewhere; now that gives `CONFLICT`. In-memory copies also replace the planned backup files.
+
+**D16. A malformed line does not close the connection.** The line framing is intact, so nothing is gained by closing. Several waiting requests are served per frame, limited to about 4 ms.
+
+**D17. FLAC import is refused.** Upstream's decoder call can write past its buffers when a frame claims more channels than the header, and past the sample slot for long files. WAV, AIFF and IFF files are checked before upstream's loaders see them.
+
+**D18. Edits only while playback is stopped, for now.** Required by the brief for the first version. The audio lock would allow more, see ROADMAP, Later.

@@ -36,7 +36,7 @@ The main thread is the only writer of patterns, order list and sample settings.
 
 ### Main loop †
 
-`pt2_main.c:355`: input, key repeat, `renderFrame()`, `flipFrame()`. Frame pacing is VSync or a sleep to 60 Hz. The poll call goes right before `renderFrame()`, so edits appear in the same frame. How far the rate drops when the window is hidden or covered under Wayland/XWayland is not measured (M1).
+`pt2_main.c:355`: input, key repeat, `renderFrame()`, `flipFrame()`. Frame pacing is VSync or a sleep to 60 Hz. The poll call goes right before `renderFrame()`, so edits appear in the same frame. A round trip takes one frame (measured under Xvfb: median 16.7 ms, maximum 16.9 ms). How far the rate drops when the window is hidden or covered under Wayland/XWayland is not measured; it needs the real desktop.
 
 ### Blocking operations †
 
@@ -67,7 +67,7 @@ Text and number fields (`ui.editTextFlag`) keep pointers into the song, so the A
 
 ### Undo
 
-Pattern undo is one pattern-sized buffer without a pattern number (U6). Sample "redo" (`fillSampleRedoBuffer()`) restores a sample as it was when loaded. Nothing covers order list or names. Not sufficient for agents, hence our own journal.
+Pattern undo is one pattern-sized buffer without a pattern number (U6). Sample "redo" (`fillSampleRedoBuffer()`) restores a sample as it was when loaded. Nothing covers order list or names. Not sufficient for agents, hence our own copies.
 
 ### Files
 
@@ -86,17 +86,17 @@ Only `argv[1]` is read, as a module path, so the API is configured through envir
 | `api.c` | Start, poll, stop; state checks (`BUSY`); dispatch table |
 | `api_socket.c` | Socket, connections, framing, limits. The only POSIX-specific file, so a Windows named-pipe version can replace it. |
 | `api_song.c` | Read song and patterns; validate and apply edits |
-| `api_history.c` | Undo journal |
+| `api_history.c` | Undo and checkpoints (whole-song copies) |
 | `api_play.c`, `api_file.c`, `api_render.c` | Transport; module and sample files; WAV |
 | `third_party/cJSON.[ch]` | JSON |
 
-The poll handles at most one request per connection per frame and reads and writes only what the socket accepts, so it cannot stall drawing.
+The poll serves waiting requests in turn for at most about 4 ms per frame and reads and writes only what the socket accepts, so it cannot stall drawing.
 
-**Edits** arrive as one list. Everything is parsed and validated first; then the before-image is journalled, the audio locked, the changes applied, the lock released and the GUI flags set. If the visible pattern is touched, upstream's `saveUndo()` is called too, so the human's own undo key reverses the agent's change.
+**Edits** arrive as one list. Everything is parsed and validated first; then the whole song is copied for undo, the audio locked, the changes applied, the lock released and the GUI flags set. If the visible pattern is touched, upstream's `saveUndo()` is called too, so the human's own undo key reverses the agent's change.
 
-**Concurrent human edits** are detected with content hashes. Reads return an `etag` per pattern, for the order list and for each sample; a write can state the etag it was based on and fails with `CONFLICT` if a human changed it meanwhile. This needs no hooks in the 100 places upstream marks changes.
+**Concurrent human edits** are detected with content hashes. Reads return an `etag` per pattern, per sample and for the structure (title, length, order); a write states the etags it was based on and fails with `CONFLICT` if anything changed meanwhile. This needs no hooks in the 100 places upstream marks changes.
 
-**Undo** restores only the cells the agent changed, and refuses with `CONFLICT` if any of them have changed since.
+**Undo** puts the previous song back, and refuses with `CONFLICT` if anything has changed since the edit (D15).
 
 ## Python side (`python/src/pt2_mcp/`)
 

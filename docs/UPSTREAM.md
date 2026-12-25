@@ -13,7 +13,7 @@ See everything we changed: `git diff upstream-baseline-1.95-c33799a -- src CMake
 
 ## License
 
-pt2-clone is BSD 3-Clause, © 2010-2026 Olav Sørensen. `LICENSE` and `LICENSES.txt` are unmodified and must stay in source and binary distributions. Clause 3 forbids using the author's name to endorse this fork. miniflac has its own notice in `src/smploaders/miniflac license.txt`; SDL2 is dynamically linked (zlib license). Our additions use the same BSD 3-Clause license. When cJSON is vendored (M1), its MIT notice must be added to `LICENSES.txt`.
+pt2-clone is BSD 3-Clause, © 2010-2026 Olav Sørensen. `LICENSE` and `LICENSES.txt` are unmodified and must stay in source and binary distributions. Clause 3 forbids using the author's name to endorse this fork. miniflac has its own notice in `src/smploaders/miniflac license.txt`; SDL2 is dynamically linked (zlib license). Our additions use the same BSD 3-Clause license. cJSON is MIT-licensed; its notice is beside it.
 
 ## Changes to upstream files
 
@@ -21,8 +21,14 @@ pt2-clone is BSD 3-Clause, © 2010-2026 Olav Sørensen. `LICENSE` and `LICENSES.
 |---|---|
 | `README.md` | Moved to `docs/upstream-README.md`; ours took its place |
 | `.gitignore` | Lines appended |
+| `CMakeLists.txt` | Option `PT2_MCP_API` (off by default) adding `src/api/` |
+| `src/pt2_main.c` | Start, one poll per frame, stop; inside `#ifdef PT2_MCP_API` |
+| `src/pt2_askbox.c` | One poll per frame in the dialog loop, and a guard so that API calls never open a dialog; inside `#ifdef` |
+| `LICENSES.txt` | One line for cJSON |
 
-Planned for M1, all inside `#ifdef PT2_MCP_API`: `CMakeLists.txt` (option and one source glob), `src/pt2_main.c` (init, one poll call in the main loop, shutdown) and `src/pt2_askbox.c` (one poll call in the dialog loop, and a guard so API calls never open a dialog).
+`src/api/third_party/` holds cJSON 1.7.19 unmodified (MIT), from the tag `v1.7.19` of https://github.com/DaveGamble/cJSON.
+
+
 
 ## Updating from upstream (ask the owner first)
 
@@ -45,6 +51,8 @@ Planned for M1, all inside `#ifdef PT2_MCP_API`: `CMakeLists.txt` (option and on
 | U6 | Pattern undo is one unlabelled buffer. Undo after switching pattern overwrites the other pattern. | From reading only | Own undo journal (D7) |
 | U7 | `modLoad()` leaks the file handle on some error paths. | From reading only | Pre-validation avoids those paths |
 | U8 | The audio callback itself can set and clear `audio.locked` (via `doStopIt()`), so main-thread code that tests the flag may skip a needed lock. | From reading only | Always lock unconditionally |
+| U9 | FLAC loading without downsampling writes up to twice the slot size, into the next sample; a frame with more channels than the header says writes through missing buffers. | From reading only | FLAC refused in the API (D17) |
+| U10 | 24-bit AIFF data is read misaligned, giving noise, unless the number of values is a multiple of 4. | From reading only | 24-bit AIFF refused in the API |
 
 ## Build notes
 

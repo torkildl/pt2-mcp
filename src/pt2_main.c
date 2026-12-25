@@ -36,6 +36,9 @@
 #include "pt2_askbox.h"
 #include "pt2_replayer.h"
 #include "pt2_textedit.h"
+#ifdef PT2_MCP_API
+#include "api/api.h"
+#endif
 
 #define CRASH_TEXT "Oh no! The ProTracker 2 clone has crashed...\nA backup .mod was hopefully " \
                    "saved to the current module directory.\n\nPlease report this bug if you can.\n" \
@@ -349,6 +352,9 @@ int main(int argc, char *argv[])
 	SDL_EventState(SDL_DROPFILE, SDL_ENABLE);
 
 	editor.mainLoopOngoing = true;
+#ifdef PT2_MCP_API
+	apiStart();
+#endif
 	hpc_ResetCounters(&video.vblankHpc); // this must be the last thing we do before entering the main loop
 
 	// XXX: if you change anything in the main loop, make sure it goes in the askBox()(pt2_askbox.c) loop too, if needed
@@ -367,11 +373,17 @@ int main(int argc, char *argv[])
 		if (!mouse.buttonWaiting && ui.sampleMarkingPos == -1 && !ui.forceSampleDrag && !ui.forceVolDrag && !ui.forceSampleEdit)
 			handleGUIButtonRepeat();
 
+#ifdef PT2_MCP_API
+		apiPoll();
+#endif
 		renderFrame();
 		flipFrame();
 		endFPSCounter();
 	}
 
+#ifdef PT2_MCP_API
+	apiStop();
+#endif
 	cleanUp();
 	SDL_Quit();
 
