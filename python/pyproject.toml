@@ -1,0 +1,23 @@
+[project]
+name = "pt2-mcp"
+version = "0.0.1"
+description = "MCP server for a running ProTracker 2 clone"
+requires-python = ">=3.11"
+license = "BSD-3-Clause"
+dependencies = ["mcp>=2.4.1,<3"]
+
+[project.scripts]
+pt2-mcp = "pt2_mcp.server:main"
+
+[dependency-groups]
+dev = ["pytest>=8", "pytest-xdist>=3", "ruff>=0.6"]
+
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[tool.hatch.build.targets.wheel]
+packages = ["src/pt2_mcp"]
+
+[tool.ruff]
+line-length = 120
