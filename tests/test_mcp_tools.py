@@ -172,6 +172,50 @@ def pattern(rows: dict[int, list[str]]) -> str:
 REST = "--- 00 000"
 
 
+ROW = "00 | {} 01 000 | --- 00 000 | --- 00 000 | --- 00 000"
+
+
+@pytest.mark.parametrize("harmless", ["get_pattern", "validate_module", "analyze_pattern", "analyze_song", "get_song_structure"])
+def test_only_what_was_shown_counts_as_read(server, tracker, harmless):
+    """The other client's pattern must be read, all of it, before it can be overwritten."""
+    tracker.start_api()
+    human, agent = server(), server()
+    human("set_pattern", pattern=3, text=ROW.format("C-2"))
+    arguments = {"get_pattern": {"patterns": [3], "last_row": 62}, "analyze_pattern": {"pattern": 3}}.get(harmless, {})
+    agent(harmless, **arguments)
+    fails(agent, "have not read", "set_pattern", pattern=3, text=ROW.format("D-2"))
+    agent("get_pattern", patterns=[3])
+    agent("set_pattern", pattern=3, text=ROW.format("D-2"))
+
+
+def test_edits_do_not_count_as_reading_the_rest(server, tracker):
+    tracker.start_api()
+    human, agent = server(), server()
+    human("set_order_list", order=[3, 3])
+    human("synthesize_sample", sample=5, kind="sine")
+    agent("set_note", pattern=7, row=0, channel=1, note="C-2", effect="C10")  # looks up the song's length to check the effect
+    fails(agent, "have not read", "set_order_list", order=[0])
+    agent("set_sample_name", sample=1, name="mine")  # answers with the sample's settings
+    agent("get_sample_info", sample=1)
+    fails(agent, "have not read", "synthesize_sample", sample=5, kind="kick")
+    agent("get_sample_info", sample=5)
+    agent("synthesize_sample", sample=5, kind="kick")
+
+
+def test_song_must_be_looked_at_before_it_is_taken_back(server, tracker):
+    tracker.start_api()
+    human, agent = server(), server()
+    checkpoint = agent("create_checkpoint", label="start")["id"]
+    human("set_note", pattern=0, row=0, channel=1, note="C-2")
+    fails(agent, "get_song_structure first", "restore_checkpoint", id=checkpoint)
+    fails(agent, "get_song_structure first", "undo")
+    agent("get_song_structure")
+    human("set_note", pattern=0, row=1, channel=1, note="C-2")
+    fails(agent, "Nothing was done", "restore_checkpoint", id=checkpoint)
+    agent("get_song_structure")
+    assert agent("restore_checkpoint", id=checkpoint)["patterns_with_content"] == []
+
+
 def test_mvp_scenario(server, tracker):
     """The twelve steps of the owner's definition, all through MCP, with a window and a keyboard for the human part."""
     files = tracker.files

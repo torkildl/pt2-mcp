@@ -40,6 +40,6 @@ All dated 2026-12-25. New decisions are added at the end; replaced ones are mark
 
 **D19. Analysis in Python without NumPy.** The song walk, key and pitch estimates and WAV levels need no more than the standard library and take well under a second for ordinary songs. `analyze_rendered_audio` reads the WAV file in Python, after checking the path against the tracker's permitted directories.
 
-**D20. The MCP server remembers what the agent has seen.** Every write carries the etags of the last read, and anything never read is expected to be empty. The agent does not have to handle etags, and cannot forget them. Data that is only fetched for analysis does not count as seen.
+**D20. The MCP server remembers what the agent has seen.** Every write carries the etags of the last read, and anything never read is expected to be empty. The agent does not have to handle etags, and cannot forget them. Only what a tool really shows counts as seen: not data fetched for analysis or checks, not a pattern of which only some rows were read (review finding H1). `undo` and `restore_checkpoint` need that the song overview has been read.
 
 **D21. A small synthesiser for samples (`synthesize_sample`).** Not in the brief, but without it an agent cannot make any sound unless the user supplies files. Waveforms and simple drums only, deterministic.

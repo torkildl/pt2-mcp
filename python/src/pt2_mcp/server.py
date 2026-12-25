@@ -74,7 +74,7 @@ def explain(error: TrackerError) -> str:
     if error.code == "CONFLICT":
         names = ", ".join(error.data.get("changed", []))
         return (f"Nothing was changed. A human has changed this since you last read it, or it has content you have not read: {names}. "
-                "Read it with get_pattern, list_samples or get_song_structure, then decide whether your change is still right.")
+                "Read it with get_pattern (all rows), list_samples or get_song_structure, then decide whether your change is still right.")
     if error.code == "UNSAVED":
         return ("The current song has unsaved changes. Save it with save_module, or ask the user whether it may be discarded "
                 "and then use discard_unsaved=true.")
@@ -137,6 +137,7 @@ def get_song_structure() -> dict[str, Any]:
     patterns_not_saved lists patterns with content that a MOD file would leave out, because no order list entry reaches
     their number."""
     info = tracker.call("get_song_info")
+    tracker.remember(info)
     return {
         "title": info["title"],
         "length": len(info["order"]),
@@ -156,8 +157,11 @@ def get_pattern(
     last_row: Annotated[int, Field(ge=0, le=63)] = 63,
 ) -> dict[str, Any]:
     """Read one or more patterns as text, one line per row: "row | channel 1 | channel 2 | channel 3 | channel 4".
-    Rows without content are left out, so an empty text means an empty pattern."""
+    Rows without content are left out, so an empty text means an empty pattern. Before changing a pattern that has
+    content, read all of its rows."""
     reply = tracker.call("get_pattern", patterns=patterns)
+    if first_row == 0 and last_row == 63:
+        tracker.remember(reply)
     return {"patterns": [
         {"pattern": item["pattern"], "text": notation.pattern_text(item["cells"], first_row, last_row)}
         for item in reply["patterns"]
@@ -176,7 +180,9 @@ def get_effect_reference(
 def list_samples(include_empty: bool = False) -> dict[str, Any]:
     """List the samples (instruments) with name, length in bytes, volume 0-64, finetune -8 to 7 and loop.
     Empty slots without a name are left out unless include_empty is true."""
-    samples = tracker.call("list_samples")["samples"]
+    reply = tracker.call("list_samples")
+    tracker.remember(reply)
+    samples = reply["samples"]
     return {"samples": [
         {key: value for key, value in item.items() if key != "etag"}
         for item in samples if include_empty or item["length"] or item["name"]
@@ -234,6 +240,7 @@ def edit_song(label: str, ops: list[dict], patterns: set[int] = frozenset(), sam
               structure: bool = False, warnings: list[str] | None = None) -> dict[str, Any]:
     """Send one atomic edit, and report it."""
     reply = tracker.call("apply_edits", ops=ops, label=label, expect=tracker.expect(patterns, samples, structure))
+    tracker.remember(reply)
     result: dict[str, Any] = {"changed": reply["changed"]}
     if reply.get("patterns_not_saved"):
         result["patterns_not_in_order_list"] = reply["patterns_not_saved"]
@@ -242,13 +249,17 @@ def edit_song(label: str, ops: list[dict], patterns: set[int] = frozenset(), sam
     return result
 
 
-def known_song() -> dict[str, Any]:
-    """For requests that replace everything: the song must be as we last saw it."""
-    known = tracker.seen.get(("song", 0))
-    return {"expect": {"song": known}} if known else {}
+def known_song(own_edit: bool = False) -> dict[str, Any]:
+    """For requests that replace everything: the song must be as we last saw it, or as our own last edit left it."""
+    known = tracker.seen.get(("song", 0)) or (tracker.seen.get(("own_edit", 0)) if own_edit else None)
+    if not known:
+        raise ValueError("Nothing was done: you have not looked at this song yet, so you cannot know whose work this would take back. "
+                         "Call get_song_structure first, then decide whether this is still right.")
+    return {"expect": {"song": known}}
 
 
 def replaced_song(reply: dict) -> dict[str, Any]:
+    tracker.remember(reply)
     tracker.forget_content()
     return {"title": reply["title"], "order": reply["order"], "patterns_with_content": [p["pattern"] for p in reply["patterns"]],
             "samples_used": reply["samples_used"], "unsaved_changes": reply["modified"]}
@@ -410,7 +421,9 @@ def set_sample(label: str, sample: int, **settings: Any) -> dict[str, Any]:
 @tool(READ)
 def get_sample_info(sample: SampleNumber) -> dict[str, Any]:
     """Name, length in bytes, volume, finetune and loop of one sample."""
-    return sample_view(tracker.call("list_samples")["samples"][sample - 1])
+    info = tracker.call("list_samples")["samples"][sample - 1]
+    tracker.remember({"samples": [info]})
+    return sample_view(info)
 
 
 @tool(EDIT)
@@ -429,6 +442,7 @@ def import_sample(
     if raw:
         params["format"] = "raw"
     reply = tracker.call("import_sample", **params)
+    tracker.remember(reply)
     return {**sample_view(reply["samples"][0]), "source_rate": reply["source_rate"], "sample_rate": reply["sample_rate"],
             "original_pitch_note": original_pitch(reply["sample_rate"]), "truncated": reply["truncated"]}
 
@@ -452,6 +466,7 @@ def synthesize_sample(
         data, loop = synth.percussion(kind, seconds), {}
     reply = tracker.call("set_sample_data", sample=sample, data=base64.b64encode(data).decode(), name=name or kind, volume=volume,
                          expect=tracker.expect(samples={sample}), **loop)
+    tracker.remember(reply)
     return sample_view(reply["samples"][0])
 
 
@@ -559,7 +574,7 @@ def set_playback_tempo(
 def undo() -> dict[str, Any]:
     """Take back the newest change made through this interface (also new_song and load_module). Refused if anyone has
     changed anything since you last looked. Can be repeated."""
-    reply = tracker.call("undo", **known_song())
+    reply = tracker.call("undo", **known_song(own_edit=True))
     return {"undone": reply["undone"], **replaced_song(reply)}
 
 
@@ -646,23 +661,23 @@ def cancel_render() -> dict[str, Any]:
 
 
 def read_patterns(numbers: list[int]) -> dict[int, list]:
-    """Cells for analysis. The agent does not see them, so this does not count as having read the patterns."""
+    """Cells for analysis. The agent does not see them, so do not call tracker.remember()."""
     result = {}
     for start in range(0, len(numbers), 16):
-        for item in tracker.call_quietly("get_pattern", patterns=numbers[start:start + 16])["patterns"]:
+        for item in tracker.call("get_pattern", patterns=numbers[start:start + 16])["patterns"]:
             result[item["pattern"]] = item["cells"]
     return result
 
 
 def read_sample(info: dict) -> tuple[bytes, tuple[int, int] | None]:
-    data = base64.b64decode(tracker.call_quietly("get_sample_data", sample=info["sample"])["data"])
+    data = base64.b64decode(tracker.call("get_sample_data", sample=info["sample"])["data"])
     return data, (info["loop_start"], info["loop_length"]) if info["looped"] else None
 
 
 def read_song() -> tuple[list[int], dict[int, list], dict[int, analysis.Instrument]]:
-    info = tracker.call_quietly("get_song_info")
+    info = tracker.call("get_song_info")
     instruments = {}
-    for item in tracker.call_quietly("list_samples")["samples"]:
+    for item in tracker.call("list_samples")["samples"]:
         if item["length"]:
             data, loop = read_sample(item)
             pitch = analysis.sample_pitch([b - 256 if b > 127 else b for b in data], loop)
@@ -696,7 +711,7 @@ def get_channel_activity() -> dict[str, Any]:
 def analyze_sample(sample: SampleNumber) -> dict[str, Any]:
     """Duration, levels, loop and estimated pitch of a sample. Pitch is given for the note C-2, and is null for noise,
     drums and other sounds without one steady pitch. A chord may be reported as its root, some octaves down."""
-    info = tracker.call_quietly("list_samples")["samples"][sample - 1]
+    info = tracker.call("list_samples")["samples"][sample - 1]
     return {"sample": sample, "name": info["name"], **(analysis.sample_report(*read_sample(info)) if info["length"] else {"empty": True})}
 
 

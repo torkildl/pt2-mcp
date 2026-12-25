@@ -68,18 +68,12 @@ class Tracker:
         self.lock = threading.RLock()  # the MCP SDK runs tools in worker threads
         self.path: pathlib.Path | None = None
         self.empty: dict[str, str] = {}
-        self.seen: dict[tuple[str, int], str] = {}  # ("pattern", 3), ("sample", 1), ("structure", 0), ("song", 0) -> etag
-
-    def call_quietly(self, method: str, **params) -> dict:
-        """As call, for data that the agent does not get to see: it still has to read that before changing it."""
-        with self.lock:
-            seen = dict(self.seen)
-            result = self.call(method, **params)
-            self.seen = seen
-            return result
+        self.seen: dict[tuple[str, int], str] = {}  # ("pattern", 3), ("sample", 1), ("structure", 0), ("song", 0), ("own_edit", 0) -> etag
 
     def call(self, method: str, **params) -> dict:
-        """Send one request. Raises TrackerError for every kind of failure."""
+        """Send one request. Raises TrackerError for every kind of failure.
+
+        The answer does not count as seen by the agent. The tool must call remember() with what it really shows."""
         with self.lock:
             path, sock = open_tracker()
             with sock:
@@ -101,10 +95,10 @@ class Tracker:
             reply = json.loads(line)
             if "error" in reply:
                 raise TrackerError(reply["error"]["code"], reply["error"]["message"], reply["error"].get("data"))
-            self.remember(reply["result"])
             return reply["result"]
 
     def remember(self, result: dict) -> None:
+        """The agent gets to see this answer, or made this change itself."""
         # a song overview lists pattern etags too, but the agent has not seen what is in those patterns
         for kind in ("sample",) if "title" in result else ("pattern", "sample"):
             for item in result.get(kind + "s") or []:
@@ -114,12 +108,14 @@ class Tracker:
             self.seen["structure", 0] = result["structure_etag"]
         # an edit must not hide that someone else changed another part of the song before it
         previous = result.get("previous_song_etag")
+        if previous is not None:
+            self.seen["own_edit", 0] = result["song_etag"]
         if "song_etag" in result and (previous is None or previous == self.seen.get(("song", 0))):
             self.seen["song", 0] = result["song_etag"]
 
     def forget_content(self) -> None:
         """After the whole song was replaced: only the overview in the answer has been seen."""
-        self.seen = {key: etag for key, etag in self.seen.items() if key[0] in ("structure", "song")}
+        self.seen = {key: etag for key, etag in self.seen.items() if key[0] in ("structure", "song")}  # not own_edit
 
     def expect(self, patterns: set[int] = frozenset(), samples: set[int] = frozenset(), structure: bool = False) -> dict:
         """The "expect" parameter for a write: what the agent last saw, or empty for what it never looked at."""
