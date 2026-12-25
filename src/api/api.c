@@ -42,6 +42,25 @@ static const method_t methods[] =
 	{ "get_pattern", apiGetPattern, ALWAYS },
 	{ "list_samples", apiListSamples, ALWAYS },
 	{ "get_playback_state", apiGetPlaybackState, ALWAYS },
+	{ "apply_edits", apiApplyEdits, IDLE },
+	{ "new_song", apiNewSong, IDLE },
+	{ "load_module", apiLoadModule, IDLE },
+	{ "check_module", apiCheckModule, ALWAYS },
+	{ "save_module", apiSaveModule, IDLE },
+	{ "get_sample_data", apiGetSampleData, ALWAYS },
+	{ "set_sample_data", apiSetSampleData, IDLE },
+	{ "import_sample", apiImportSample, IDLE },
+	{ "export_sample", apiExportSample, IDLE },
+	{ "play", apiPlay, QUIET },
+	{ "stop", apiStopPlayback, QUIET },
+	{ "set_position", apiSetPosition, QUIET },
+	{ "set_mutes", apiSetMutes, QUIET },
+	{ "set_tempo", apiSetTempo, QUIET },
+	{ "undo", apiUndo, IDLE },
+	{ "get_history", apiGetHistory, ALWAYS },
+	{ "create_checkpoint", apiCreateCheckpoint, IDLE },
+	{ "restore_checkpoint", apiRestoreCheckpoint, IDLE },
+	{ "delete_checkpoint", apiDeleteCheckpoint, ALWAYS },
 };
 
 #define NUM_METHODS (sizeof (methods) / sizeof (methods[0]))
@@ -385,6 +404,7 @@ void apiStart(void)
 	if (setting == NULL || strcmp(setting, "1") != 0)
 		return;
 
+	apiFileInit();
 	enabled = apiSocketOpen();
 }
 
@@ -401,6 +421,8 @@ void apiStop(void)
 
 	enabled = false;
 	apiSocketClose();
+	apiFileFree();
+	apiHistoryFree();
 }
 
 // ---- general methods ----
@@ -444,5 +466,8 @@ static cJSON *apiGetCapabilities(const cJSON *params, apiError_t *err)
 	cJSON_AddNumberToObject(limits, "patterns", MAX_PATTERNS);
 	cJSON_AddNumberToObject(limits, "patterns_per_read", API_MAX_PATTERNS_PER_READ);
 	cJSON_AddNumberToObject(limits, "sample_bytes", config.maxSampleLength);
+
+	apiAddRoots(result);
+	apiAddEmptyHashes(result);
 	return result;
 }

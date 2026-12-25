@@ -26,11 +26,9 @@ static uint64_t hashInt(uint64_t hash, int32_t value)
 	return hashBytes(hash, bytes, 4);
 }
 
-uint64_t apiPatternHash(int32_t pattern)
+static uint64_t hashCells(const note_t *note)
 {
 	uint64_t hash = HASH_START;
-
-	const note_t *note = song->patterns[pattern];
 	for (int32_t i = 0; i < API_PATTERN_CELLS; i++, note++) // field by field, note_t has padding
 	{
 		const uint8_t bytes[5] = { (uint8_t)note->period, (uint8_t)(note->period >> 8), note->sample, note->command, note->param };
@@ -40,27 +38,53 @@ uint64_t apiPatternHash(int32_t pattern)
 	return hash;
 }
 
-uint64_t apiSampleHash(int32_t sample)
+static uint64_t hashSample(const moduleSample_t *s, const int8_t *data)
 {
-	const moduleSample_t *s = &song->samples[sample];
-
 	uint64_t hash = hashBytes(HASH_START, s->text, strlen(s->text) + 1);
 	hash = hashInt(hash, s->volume);
 	hash = hashInt(hash, s->fineTune);
 	hash = hashInt(hash, s->loopStart);
 	hash = hashInt(hash, s->loopLength);
 	hash = hashInt(hash, s->length);
-	return hashBytes(hash, &song->sampleData[s->offset], s->length);
+	return hashBytes(hash, data, s->length);
+}
+
+static uint64_t hashStructure(const moduleHeader_t *h)
+{
+	uint64_t hash = hashBytes(HASH_START, h->name, strlen(h->name) + 1);
+	hash = hashInt(hash, h->songLength);
+	for (int32_t i = 0; i < 128; i++)
+		hash = hashInt(hash, h->patternTable[i]);
+
+	return hash;
+}
+
+uint64_t apiPatternHash(int32_t pattern)
+{
+	return hashCells(song->patterns[pattern]);
+}
+
+uint64_t apiSampleHash(int32_t sample)
+{
+	return hashSample(&song->samples[sample], &song->sampleData[song->samples[sample].offset]);
 }
 
 uint64_t apiStructureHash(void)
 {
-	uint64_t hash = hashBytes(HASH_START, song->header.name, strlen(song->header.name) + 1);
-	hash = hashInt(hash, song->header.songLength);
-	for (int32_t i = 0; i < 128; i++)
-		hash = hashInt(hash, song->header.patternTable[i]);
+	return hashStructure(&song->header);
+}
 
-	return hash;
+// what an empty song has (see createEmptyMod() and clearSamples())
+static const note_t emptyCells[API_PATTERN_CELLS];
+static const moduleSample_t emptySample = { .loopLength = 2 };
+static const moduleHeader_t emptyHeader = { .songLength = 1 };
+
+void apiAddEmptyHashes(cJSON *obj)
+{
+	cJSON *empty = cJSON_AddObjectToObject(obj, "empty_etags");
+	apiAddHash(empty, "pattern", hashCells(emptyCells));
+	apiAddHash(empty, "sample", hashSample(&emptySample, (const int8_t *)""));
+	apiAddHash(empty, "structure", hashStructure(&emptyHeader));
 }
 
 uint64_t apiSongHash(void)
@@ -152,6 +176,110 @@ cJSON *apiSampleInfo(int32_t sample)
 	cJSON_AddBoolToObject(info, "looped", s->loopStart+s->loopLength > 2);
 	apiAddHash(info, "etag", apiSampleHash(sample));
 	return info;
+}
+
+// ---- the "expect" parameter ----
+
+static bool hashMatches(const cJSON *expected, uint64_t hash)
+{
+	char text[17];
+	snprintf(text, sizeof (text), "%016llx", (unsigned long long)hash);
+	return !strcmp(expected->valuestring, text);
+}
+
+static void addChanged(cJSON *changed, const char *kind, int32_t number)
+{
+	char text[32];
+	snprintf(text, sizeof (text), (number >= 0) ? "%s %d" : "%s", kind, (int)number);
+	cJSON_AddItemToArray(changed, cJSON_CreateString(text));
+}
+
+static bool checkExpectedList(const cJSON *expect, const char *key, int32_t first, int32_t last, cJSON *changed, apiError_t *err)
+{
+	const cJSON *list = cJSON_GetObjectItemCaseSensitive(expect, key);
+	if (list != NULL && !cJSON_IsObject(list))
+	{
+		apiInvalid(err, "expect", "%s must be an object of number: etag", key);
+		return false;
+	}
+
+	const cJSON *item;
+	cJSON_ArrayForEach(item, list)
+	{
+		char *end;
+		const long number = strtol(item->string, &end, 10);
+		if (*item->string == '\0' || *end != '\0' || number < first || number > last || !cJSON_IsString(item))
+		{
+			apiInvalid(err, "expect", "%s must be an object of number: etag", key);
+			return false;
+		}
+
+		if (first == 0) // patterns
+		{
+			if (!hashMatches(item, apiPatternHash(number)))
+				addChanged(changed, "pattern", number);
+		}
+		else
+		{
+			// loaded modules may give unused slots a volume; such a slot still counts as empty
+			const moduleSample_t *s = &song->samples[number-1];
+			const bool vacant = s->length == 0 && s->text[0] == '\0' && hashMatches(item, hashSample(&emptySample, (const int8_t *)""));
+
+			if (!vacant && !hashMatches(item, apiSampleHash(number-1)))
+				addChanged(changed, "sample", number);
+		}
+	}
+
+	return true;
+}
+
+bool apiCheckExpect(const cJSON *params, apiError_t *err)
+{
+	const cJSON *expect = cJSON_GetObjectItemCaseSensitive(params, "expect");
+	if (expect == NULL)
+		return true;
+
+	if (!cJSON_IsObject(expect))
+	{
+		apiInvalid(err, "expect", "expect must be an object");
+		return false;
+	}
+
+	if (!apiCheckKeys(expect, "expect", err, "patterns", "samples", "structure", "song", NULL))
+		return false;
+
+	const cJSON *structure = cJSON_GetObjectItemCaseSensitive(expect, "structure");
+	const cJSON *whole = cJSON_GetObjectItemCaseSensitive(expect, "song");
+	if ((structure != NULL && !cJSON_IsString(structure)) || (whole != NULL && !cJSON_IsString(whole)))
+	{
+		apiInvalid(err, "expect", "etags are texts");
+		return false;
+	}
+
+	cJSON *changed = cJSON_CreateArray();
+	if (!checkExpectedList(expect, "patterns", 0, MAX_PATTERNS-1, changed, err) ||
+		!checkExpectedList(expect, "samples", 1, MOD_SAMPLES, changed, err))
+	{
+		cJSON_Delete(changed);
+		return false;
+	}
+
+	if (structure != NULL && !hashMatches(structure, apiStructureHash()))
+		addChanged(changed, "structure", -1);
+
+	if (whole != NULL && !hashMatches(whole, apiSongHash()))
+		addChanged(changed, "song", -1);
+
+	if (cJSON_GetArraySize(changed) == 0)
+	{
+		cJSON_Delete(changed);
+		return true;
+	}
+
+	apiFail(err, "CONFLICT", "the song has changed since it was read");
+	err->data = cJSON_CreateObject();
+	cJSON_AddItemToObject(err->data, "changed", changed);
+	return false;
 }
 
 // ---- methods ----
