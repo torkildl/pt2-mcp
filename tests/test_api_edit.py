@@ -1,7 +1,9 @@
 """M3 and M6: editing, files, history and safety through the raw API, against the real tracker."""
+import base64
 import os
 import random
 import subprocess
+import threading
 import time
 
 import pytest
@@ -362,3 +364,109 @@ def test_start_script(tracker):
     tracker.proc = tracker.spawn([script, str(tracker.files)], env=tracker.environment())
     assert tracker.connect()("get_capabilities")["roots"] == [str(tracker.files.resolve())]
     assert tracker.spawn([script], env=tracker.environment(), stderr=subprocess.DEVNULL).wait(timeout=10) == 2
+
+
+def test_long_samples_are_not_cut_silently(tracker):
+    api = tracker.start_api()
+    path = tracker.files / "long.mod"
+    path.write_bytes(Module(patterns={0: {(0, 0): (428, 1, 0, 0)}}, samples=[Sample("long", b"\x20\xe0" * 60000)]).to_bytes())
+    report = api("check_module", path=str(path))
+    assert report["valid"] is False and "cut off" in report["problems"][0]
+    fails(api, "TOO_LARGE", "load_module", path=str(path))
+    assert api("get_song_info")["samples_used"] == 0
+    api("load_module", path=str(path), truncate=True)
+    assert api("list_samples")["samples"][0]["length"] == 65534
+
+
+def test_file_that_changes_while_it_is_loaded(tracker):
+    """The checked bytes must be the loaded bytes. Upstream's loader reads past the end of a truncated file (U2)."""
+    api = tracker.start_api()
+    good = Module(order=[0, 1, 2, 3], samples=square_wave_module().samples).to_bytes()
+    path, done = tracker.files / "flip.mod", threading.Event()
+    path.write_bytes(good)
+
+    def flip():
+        while not done.is_set():
+            for data in (good[:3000], good):
+                (tracker.files / "new").write_bytes(data)
+                os.rename(tracker.files / "new", path)
+
+    thread = threading.Thread(target=flip)
+    thread.start()
+    outcomes = set()
+    try:
+        end = time.monotonic() + 3
+        while time.monotonic() < end:
+            try:
+                api("load_module", path=str(path), discard_unsaved=True)
+                outcomes.add("loaded")
+            except ApiError as error:
+                outcomes.add(error.code)
+    finally:
+        done.set()
+        thread.join()
+    assert outcomes == {"loaded", "FORMAT"}, "the test must have hit both states"
+    tracker.assert_healthy()
+
+
+def test_overwriting_respects_permissions(tracker):
+    api = tracker.start_api()
+    path = tracker.files / "a.mod"
+    path.write_bytes(b"precious")
+    path.chmod(0o444)
+    assert "write-protected" in fails(api, "IO", "save_module", path=str(path), overwrite=True).message
+    assert path.read_bytes() == b"precious" and os.listdir(tracker.files) == ["a.mod"]
+    path.chmod(0o600)
+    api("save_module", path=str(path), overwrite=True)
+    assert path.stat().st_mode & 0o777 == 0o600 and path.stat().st_size > 1084
+
+
+def test_song_with_lost_patterns_is_still_unsaved(tracker):
+    api = tracker.start_api()
+    api("apply_edits", ops=[{"op": "cells", "pattern": 9, "cells": [[0, 1, 428, 1, 0, 0]]}])
+    api("save_module", path=str(tracker.files / "a.mod"), allow_pattern_loss=True)
+    fails(api, "UNSAVED", "new_song")
+
+
+def test_odd_requests(tracker):
+    api = tracker.start_api()
+    etag = api("get_capabilities")["empty_etags"]["sample"]
+    many = {f"{'0' * (i % 200)}{1 + i // 200}": etag for i in range(5000)}
+    fails(api, "INVALID", "apply_edits", ops=[{"op": "title", "title": "x"}], expect={"samples": many})
+    api("apply_edits", ops=[{"op": "title", "title": "a\\u0000"}])  # a backslash and five characters, not a NUL
+    assert api("get_song_info")["title"] == "a\\u0000"
+    assert api.raw(rb'{"v":1,"id":9,"method":"apply_edits","params":{"ops":[{"op":"title","title":"a\u0000b"}]}}')["error"]["code"] == "PARSE"
+
+
+def test_undo_and_the_humans_restore_sample(tracker):
+    """After an undo, the tracker's own RESTORE SAMPLE must not bring back what was undone."""
+    api = tracker.start_gui()
+    first, second = (base64.b64encode(data).decode() for data in (b"\x10\x20" * 50, b"\x30\x40" * 20))
+    api("set_sample_data", sample=1, data=first)
+    api("set_sample_data", sample=1, data=second)
+    api("undo")
+    etag = api("list_samples")["samples"][0]["etag"]
+    tracker.keys.click_in_tracker(270, 38)
+    time.sleep(0.2)
+    tracker.keys.press("Control_L+z")
+    time.sleep(0.2)
+    assert api("get_playback_state")["busy"] == "dialog", "the tracker must have asked RESTORE SAMPLE"
+    tracker.keys.press("y")
+    time.sleep(0.3)
+    sample = api("list_samples")["samples"][0]
+    assert (sample["length"], sample["etag"]) == (100, etag)
+
+
+def test_undo_leaves_other_samples_alone(tracker):
+    """A human who shortened a sample can lengthen it again, also after an API undo of something else."""
+    api = tracker.start_gui()
+    api("set_sample_data", sample=1, data=base64.b64encode(b"\x10\x20" * 50).decode())
+    original = api("list_samples")["samples"][0]
+    for _ in range(3):
+        tracker.keys.click_in_tracker(114, 71)
+    assert api("list_samples")["samples"][0]["length"] == 94
+    api("apply_edits", ops=[{"op": "title", "title": "t"}])
+    api("undo")
+    for _ in range(3):
+        tracker.keys.click_in_tracker(103, 71)
+    assert api("list_samples")["samples"][0] == original

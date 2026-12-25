@@ -92,11 +92,14 @@ bool apiResolvePath(const cJSON *params, bool forWriting, bool (*nameOk)(const c
 bool apiPublishFile(const char *tmpPath, const char *path, bool overwrite, apiError_t *err); // tmpPath is gone afterwards
 void apiTempName(const char *path, char *out); // out: PATH_MAX
 
+int apiPrivateCopy(const uint8_t *data, size_t size, char *path); // file descriptor, or -1. path: PATH_MAX, unchanged if -1
+bool apiDiskBusy(apiError_t *err); // true, with *err set, while the tracker reads a directory
 uint8_t *apiReadFile(const char *path, size_t maxBytes, size_t *size, apiError_t *err); // malloc'ed, NULL on failure
 
 // ---- rendering (api_render.c) ----
 
 void apiRenderPoll(void);
+void apiRenderEnd(void);
 void apiRenderStop(void);
 
 // ---- dispatch (api.c) ----

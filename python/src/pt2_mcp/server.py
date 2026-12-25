@@ -346,10 +346,14 @@ def new_song(discard_unsaved: bool = False, keep_samples: bool = False) -> dict[
 
 
 @tool(REPLACE)
-def load_module(path: FilePath, discard_unsaved: bool = False) -> dict[str, Any]:
+def load_module(
+    path: FilePath,
+    discard_unsaved: bool = False,
+    truncate: Annotated[bool, Field(description="Accept that samples too long for a slot are cut off")] = False,
+) -> dict[str, Any]:
     """Load a MOD file into the tracker, replacing the present song. Fails if that one has unsaved changes, unless
     discard_unsaved is true. Can be taken back with undo."""
-    return replaced_song(tracker.call("load_module", path=path, discard_unsaved=discard_unsaved))
+    return replaced_song(tracker.call("load_module", path=path, discard_unsaved=discard_unsaved, truncate=truncate))
 
 
 @tool(REPLACE)

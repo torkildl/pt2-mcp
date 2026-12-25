@@ -370,37 +370,47 @@ cJSON *apiImportSample(const cJSON *params, apiError_t *err)
 
 	sampleFile_t info;
 	const char *problem = examineSample(data, size, raw, &info);
-	free(data);
 	if (problem != NULL)
+	{
+		free(data);
 		return apiFail(err, "FORMAT", "%s", problem);
+	}
 
 	const bool canDownsample = info.rate > 22050; // upstream's rule
 	bool downsample = canDownsample;
 	if (!apiGetOptBool(params, "downsample", &downsample, err))
+	{
+		free(data);
 		return NULL;
+	}
 
 	if (downsample && !canDownsample)
+	{
+		free(data);
 		return apiInvalid(err, "downsample", "only files above 22050 Hz can be downsampled; this one has %d Hz", (int)info.rate);
+	}
 
 	const uint32_t frames = downsample ? info.frames/2 : info.frames;
 	const bool tooLong = frames > (uint32_t)config.maxSampleLength;
 	if (tooLong && !truncate)
 	{
+		free(data);
 		return apiFail(err, "TOO_LARGE", "the sample would be %u bytes; a slot holds %d%s", (unsigned)frames, (int)config.maxSampleLength,
 			(canDownsample && !downsample) ? " (downsampling halves it)" : "");
 	}
 
-	if (diskop.isFilling)
+	snapshot_t *before = NULL;
+	if (apiDiskBusy(err) || !apiCheckExpect(params, err) || (before = apiSnapshotTake()) == NULL)
 	{
-		apiFail(err, "BUSY", "the tracker is reading a directory");
-		err->data = cJSON_CreateObject();
-		cJSON_AddStringToObject(err->data, "reason", "disk_op");
+		free(data);
 		return NULL;
 	}
 
-	snapshot_t *before = NULL;
-	if (!apiCheckExpect(params, err) || (before = apiSnapshotTake()) == NULL)
-		return NULL;
+	char name[NAME_MAX + 1], source[PATH_MAX];
+	snprintf(name, sizeof (name), "%s", strrchr(path, '/') + 1);
+	strcpy(source, path);
+	const int fd = apiPrivateCopy(data, size, source);
+	free(data);
 
 	// upstream loads into the current sample and asks about downsampling: answer that in advance
 	const int8_t oldSample = editor.currSample;
@@ -412,7 +422,9 @@ cJSON *apiImportSample(const cJSON *params, apiError_t *err)
 	config.noDownsampleOnSmpLoad = false;
 	apiDialogAnswer(downsample ? ASKBOX_YES : ASKBOX_NO);
 
-	const bool ok = loadSample(path, strrchr(path, '/') + 1);
+	const bool ok = loadSample(source, name);
+	if (fd >= 0)
+		close(fd);
 
 	editor.currSample = oldSample;
 	editor.sampleZero = oldZero;

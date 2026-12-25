@@ -324,10 +324,23 @@ char *apiErrorLine(const char *code, const char *message)
 	return errorResponse(NULL, code, message, NULL);
 }
 
+static bool hasNulEscape(const char *line) // \u0000, but not \\u0000
+{
+	for (const char *p = strchr(line, '\\'); p != NULL; p = strchr(p, '\\'))
+	{
+		if (!strncmp(p, "\\u0000", 6))
+			return true;
+
+		p += (p[1] != '\0') ? 2 : 1;
+	}
+
+	return false;
+}
+
 char *apiHandleLine(const char *line, size_t length)
 {
 	// NUL characters would silently cut texts short
-	const bool hasNul = memchr(line, '\0', length) != NULL || strstr(line, "\\u0000") != NULL;
+	const bool hasNul = memchr(line, '\0', length) != NULL || hasNulEscape(line);
 
 	cJSON *request = hasNul ? NULL : cJSON_ParseWithOpts(line, NULL, true);
 	if (!cJSON_IsObject(request))

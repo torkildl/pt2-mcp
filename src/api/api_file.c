@@ -1,10 +1,13 @@
 /* Files. All rules about what may be read and written are enforced here, not in the MCP server. */
 
+#define _GNU_SOURCE // memfd_create()
+
 #include <errno.h>
 #include <limits.h>
 #include <stdio.h>
 #include <stdlib.h>
 #include <string.h>
+#include <sys/mman.h>
 #include <sys/stat.h>
 #include <unistd.h>
 #include "api_internal.h"
@@ -181,6 +184,20 @@ void apiTempName(const char *path, char *out)
 
 bool apiPublishFile(const char *tmpPath, const char *path, bool overwrite, apiError_t *err)
 {
+	struct stat old;
+	if (overwrite && stat(path, &old) == 0)
+	{
+		// rename() would replace a write-protected file without complaint, and forget the permissions of any other
+		if (access(path, W_OK) != 0)
+		{
+			unlink(tmpPath);
+			apiFail(err, "IO", "the existing file is write-protected");
+			return false;
+		}
+
+		chmod(tmpPath, old.st_mode & 0777);
+	}
+
 	if (overwrite)
 	{
 		if (rename(tmpPath, path) == 0)
@@ -279,6 +296,9 @@ cJSON *apiSaveModule(const cJSON *params, apiError_t *err)
 		return NULL;
 	}
 
+	if (cJSON_GetArraySize(lost) > 0) // not everything is safe on disk, so new_song must still ask
+		updateWindowTitle(MOD_IS_MODIFIED);
+
 	cJSON *result = cJSON_CreateObject();
 	cJSON_AddStringToObject(result, "path", path);
 	cJSON_AddNumberToObject(result, "bytes", (double)expected);
@@ -322,11 +342,54 @@ uint8_t *apiReadFile(const char *path, size_t maxBytes, size_t *size, apiError_t
 	return data;
 }
 
-/* Upstream's loaders trust the sizes inside the file (UPSTREAM, U2), so check them here first.
-** Returns NULL if the module can be loaded, otherwise what is wrong. facts may be NULL.
+/* Upstream's loaders open the file again. Give them the bytes that were checked, not what another program may have
+** written in the meantime. Close the descriptor after loading. Without memfd the loader gets the file itself.
 */
-static const char *examineModule(const uint8_t *data, size_t size, cJSON *facts)
+int apiPrivateCopy(const uint8_t *data, size_t size, char *path)
 {
+#ifdef __linux__
+	const int fd = memfd_create("pt2-mcp", MFD_CLOEXEC);
+	if (fd < 0)
+		return -1;
+
+	size_t done = 0;
+	while (done < size)
+	{
+		const ssize_t n = write(fd, &data[done], size - done);
+		if (n <= 0)
+		{
+			close(fd);
+			return -1;
+		}
+		done += n;
+	}
+
+	snprintf(path, PATH_MAX, "/proc/self/fd/%d", fd);
+	return fd;
+#else
+	(void)data; (void)size; (void)path;
+	return -1;
+#endif
+}
+
+bool apiDiskBusy(apiError_t *err)
+{
+	if (!diskop.isFilling)
+		return false;
+
+	apiFail(err, "BUSY", "the tracker is reading a directory");
+	err->data = cJSON_CreateObject();
+	cJSON_AddStringToObject(err->data, "reason", "disk_op");
+	return true;
+}
+
+/* Upstream's loaders trust the sizes inside the file (UPSTREAM, U2), so check them here first.
+** Returns NULL if the module can be loaded, otherwise what is wrong. facts may be NULL. *samplesTooLong counts samples
+** that the loader would cut off.
+*/
+static const char *examineModule(const uint8_t *data, size_t size, cJSON *facts, int32_t *samplesTooLong)
+{
+	*samplesTooLong = 0;
 	if (size >= 4 && (!memcmp(data, "PP20", 4) || !memcmp(data, "PX20", 4) || !memcmp(data, "XPKF", 4)))
 		return "packed modules are not supported here; the user can load it in the tracker";
 
@@ -370,6 +433,7 @@ static const char *examineModule(const uint8_t *data, size_t size, cJSON *facts)
 		tooLong += bytes > config.maxSampleLength;
 	}
 
+	*samplesTooLong = tooLong;
 	if (facts != NULL)
 	{
 		char title[21];
@@ -403,8 +467,16 @@ cJSON *apiCheckModule(const cJSON *params, apiError_t *err)
 		return NULL;
 
 	cJSON *result = cJSON_CreateObject();
-	const char *problem = examineModule(data, size, result);
+	int32_t tooLong;
+	const char *problem = examineModule(data, size, result, &tooLong);
 	free(data);
+
+	char text[128];
+	if (problem == NULL && tooLong > 0)
+	{
+		snprintf(text, sizeof (text), "%d samples are longer than %d bytes and would be cut off", (int)tooLong, (int)config.maxSampleLength);
+		problem = text;
+	}
 
 	cJSON_AddBoolToObject(result, "valid", problem == NULL);
 	cJSON *problems = cJSON_AddArrayToObject(result, "problems");
@@ -418,9 +490,10 @@ cJSON *apiLoadModule(const cJSON *params, apiError_t *err)
 {
 	char path[PATH_MAX];
 	size_t size;
-	bool discard = false;
+	bool discard = false, truncate = false;
 
-	if (!apiCheckKeys(params, "", err, "path", "discard_unsaved", NULL) ||
+	if (!apiCheckKeys(params, "", err, "path", "discard_unsaved", "truncate", NULL) ||
+		!apiGetOptBool(params, "truncate", &truncate, err) ||
 		!apiGetOptBool(params, "discard_unsaved", &discard, err) ||
 		!apiResolvePath(params, false, NULL, NULL, path, err))
 	{
@@ -434,16 +507,28 @@ cJSON *apiLoadModule(const cJSON *params, apiError_t *err)
 	if (data == NULL)
 		return NULL;
 
-	const char *problem = examineModule(data, size, NULL);
-	free(data);
+	int32_t tooLong;
+	const char *problem = examineModule(data, size, NULL, &tooLong);
+	snapshot_t *before = NULL;
 	if (problem != NULL)
-		return apiFail(err, "FORMAT", "%s", problem);
+		apiFail(err, "FORMAT", "%s", problem);
+	else if (tooLong > 0 && !truncate)
+		apiFail(err, "TOO_LARGE", "%d samples are longer than %d bytes and would be cut off", (int)tooLong, (int)config.maxSampleLength);
+	else
+		before = apiSnapshotTake();
 
-	snapshot_t *before = apiSnapshotTake();
 	if (before == NULL)
+	{
+		free(data);
 		return NULL;
+	}
 
+	const int fd = apiPrivateCopy(data, size, path);
+	free(data);
 	module_t *newSong = modLoad(path);
+	if (fd >= 0)
+		close(fd);
+
 	if (newSong == NULL)
 	{
 		apiSnapshotFree(before);

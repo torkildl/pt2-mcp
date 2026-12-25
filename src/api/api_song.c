@@ -197,7 +197,7 @@ static void addChanged(cJSON *changed, const char *kind, int32_t number)
 static bool checkExpectedList(const cJSON *expect, const char *key, int32_t first, int32_t last, cJSON *changed, apiError_t *err)
 {
 	const cJSON *list = cJSON_GetObjectItemCaseSensitive(expect, key);
-	if (list != NULL && !cJSON_IsObject(list))
+	if (list != NULL && (!cJSON_IsObject(list) || cJSON_GetArraySize(list) > last-first+1)) // every entry costs a hash
 	{
 		apiInvalid(err, "expect", "%s must be an object of number: etag", key);
 		return false;

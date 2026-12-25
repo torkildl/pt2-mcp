@@ -6,6 +6,7 @@
 #include "../pt2_audio.h"
 #include "../pt2_config.h"
 #include "../pt2_replayer.h"
+#include "../pt2_sampler.h"
 
 #define MAX_UNDO 100
 #define MAX_UNDO_BYTES (64 * 1024 * 1024)
@@ -72,11 +73,15 @@ void apiSnapshotRestore(const snapshot_t *s)
 	for (int32_t i = 0; i < MAX_PATTERNS; i++)
 		memcpy(song->patterns[i], s->cells[i], sizeof (s->cells[i]));
 
+	bool newData[MOD_SAMPLES];
 	const int8_t *src = s->data;
 	for (int32_t i = 0; i < MOD_SAMPLES; i++)
 	{
 		moduleSample_t *dst = &song->samples[i];
 		const moduleSample_t *old = &s->samples[i];
+
+		int8_t *slot = &song->sampleData[dst->offset];
+		newData[i] = dst->length != old->length || memcmp(slot, src, old->length) != 0;
 
 		memcpy(dst->text, old->text, sizeof (dst->text));
 		dst->volume = old->volume;
@@ -85,13 +90,22 @@ void apiSnapshotRestore(const snapshot_t *s)
 		dst->loopStart = old->loopStart;
 		dst->loopLength = old->loopLength;
 
-		int8_t *slot = &song->sampleData[dst->offset];
-		memcpy(slot, src, old->length);
-		memset(&slot[old->length], 0, config.maxSampleLength - old->length);
+		if (newData[i]) // leave the others alone: a human can still get back bytes behind the end of a shortened sample
+		{
+			memcpy(slot, src, old->length);
+			memset(&slot[old->length], 0, config.maxSampleLength - old->length);
+		}
 		src += old->length;
 	}
 
 	unlockAudio();
+
+	for (int32_t i = 0; i < MOD_SAMPLES; i++)
+	{
+		if (newData[i])
+			fillSampleRedoBuffer((int8_t)i); // what the human's RESTORE SAMPLE goes back to
+	}
+
 	apiRefreshGui();
 }
 
