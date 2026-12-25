@@ -98,8 +98,11 @@ class Tracker:
         """As start_api, but with a real window on a virtual display and a keyboard in self.keys."""
         display = self.start_display()
         api = self.start_api(*args, variant=variant, SDL_VIDEODRIVER="x11", DISPLAY=display, **env)
+        api("ping")  # the main loop runs: it can be connected to a little earlier
         self.keys = Keyboard(display)
         self.keys.focus("ProTracker")
+        for _ in range(5):  # one answer per frame at most, so the window has been drawn with the focus
+            api("ping")
         return api
 
     def screenshot(self, area: str = "1024x800+0+0") -> bytes:
