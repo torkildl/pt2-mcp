@@ -9,7 +9,7 @@
 | Remote | `upstream`, full history, push URL set to `DISABLED` |
 | Our branch | `main` |
 
-See everything we changed: `git diff upstream-baseline-1.95-c33799a -- src CMakeLists.txt`.
+See everything we changed: `git diff c33799a -- src CMakeLists.txt`.
 
 ## License
 

@@ -2,7 +2,7 @@
 
 Updated 2026-12-25.
 
-**Current milestone:** M0 to M10 in `docs/ROADMAP.md` are complete. The last one, editing while the song plays, was tried by the owner on a song of their own. The independent review (`docs/REVIEW.md`) gives the verdict **working MVP**, not yet ready for public release. What is left mostly needs the owner, see below.
+**Current milestone:** M0 to M10 in `docs/ROADMAP.md` are complete. The last one, editing while the song plays, was tried by the owner on a song of their own. The review by AI agents (`docs/REVIEW.md`) gives the verdict **working MVP**, not yet ready for public release. What is left mostly needs the owner, see below.
 
 **Implemented:** the tracker's JSON API (`src/api/`, 29 methods), the MCP server (`python/`, 45 tools), undo and checkpoints, conflict detection, WAV rendering, analysis, start script, example tune, user guide. Upstream C files have 33 added lines, all switched off without `PT2_MCP_API`.
 
@@ -34,7 +34,7 @@ Updated 2026-12-25.
 
 1. Restart the tracker and the agent, so that both use the corrected version. Continue the trial on the desktop, following `docs/USER_GUIDE.md`; composing and playing with sound works. Cover or minimise the tracker window and ask the agent for something, to see whether it becomes slow. The checks to do by hand are listed at the end of `docs/REVIEW.md`.
 2. `codex login`, so that Codex can be tested.
-3. Decide whether to publish the repository; CI runs only then.
+3. Tell the author of pt2-clone about this fork and the defects in `docs/UPSTREAM.md`; then decide on a pre-release 0.1.0 and announcing it.
 
 ## Commands
 

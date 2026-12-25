@@ -69,7 +69,7 @@ In order. A milestone is done when every criterion is covered by a passing test 
 - [x] Installation, start script, client setup, user guide, tool reference, troubleshooting, example prompts, example module
 - [x] Tested from a fresh clone
 
-## [x] M9 Independent review
+## [x] M9 Review by AI agents
 
 - [x] Findings in `docs/REVIEW.md`; all critical, high and medium ones fixed or, for M2, documented, each with a test that failed before
 - [x] Broken versions of the code (mutations) are noticed by the tests

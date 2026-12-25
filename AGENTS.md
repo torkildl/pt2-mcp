@@ -38,6 +38,7 @@ The documentation in this repository is the project's memory. Do not rely on con
 
 - One milestone at a time, in roadmap order. It is done when every acceptance criterion has a passing test.
 - Run `scripts/test.sh` before each commit. Never delete, skip or loosen a test to get green.
+- The repository is public (`torkildl/pt2-mcp`). Commit with the owner's GitHub noreply address, the one in `git log -1 --format=%ae`, never a private one, and keep personal details out of files and messages.
 - Small commits, imperative English summary of at most about 60 characters, with the reason in the body when it is not obvious. Stage files by name.
 - With each milestone, update `docs/STATUS.md` and tick `docs/ROADMAP.md`. Record significant choices in `docs/DECISIONS.md`. A change to the wire format changes `docs/API.md` in the same commit.
 - Write prose in Markdown with one paragraph per line.

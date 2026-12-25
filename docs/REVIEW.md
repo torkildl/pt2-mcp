@@ -1,6 +1,6 @@
-# Independent review
+# Review by AI agents
 
-2026-12-25, of commit `28d9218` (version 0.1.0). Fixes are in the commits after it.
+2026-12-25, of commit `cea5fb1` (version 0.1.0). Fixes are in the commits after it.
 
 **How independent?** The review was led by the same AI agent that wrote most of the code. To make up for that, two other agent instances reviewed the C code and the MCP server, music semantics, tests and user experience without being told any conclusions, each in its own copy. Findings were only accepted after a reproduction, or are marked *by reading*. A review by a person has not taken place.
 
