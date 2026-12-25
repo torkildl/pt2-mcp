@@ -78,12 +78,13 @@ In order. A milestone is done when every criterion is covered by a passing test 
 
 The low findings marked open in `docs/REVIEW.md`, in this order: L2, L3.
 
-## [x] M10 Editing while the song plays (branch `edit-while-playing`)
+## [x] M10 Editing while the song plays
 
 - [x] Notes, order list, title, sample settings, undo and checkpoints while playing; still refused while a human records
 - [x] A steady tone has no gap or click while large edits arrive; removing the audio lock makes that test fail
 - [x] Edits, undo and changed loops are heard in the output
-- [ ] The owner has tried it with sound
+- [x] The owner used it on a song of their own (2026-12-25), undid the change, and the song played correctly
+- [x] After an undo, the agent is told that a loop is still running (this confused the owner)
 
 ## Later
 

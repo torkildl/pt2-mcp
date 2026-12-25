@@ -59,7 +59,7 @@ The folder is the **only** place where the agent can read and write files, so pu
 
 - Changes by the agent appear on the screen at once. Your own unsaved work counts too: the agent cannot start a new song or load another one over it without being told to.
 - If you change something the agent has read, its next change to that part is refused and it must look again. It does not overwrite what you just did.
-- The agent can change notes, patterns, the order list and sample settings while the song plays, and you hear it when the row comes round again. Try: "Loop pattern 0 and make the bass busier while it plays." To load, save, import samples or render, it must stop the music first.
+- The agent can change notes, patterns, the order list and sample settings while the song plays, and you hear it when the row comes round again. Try: "Loop pattern 0 and make the bass busier while it plays." To load, save, import samples or render, it must stop the music first. The loop goes on until you ask for the whole song, also after an undo.
 - It cannot change anything while you record, or while a dialog or text field is open.
 - If a song plays, the pattern on the screen changes by itself. Then Ctrl+U is even less certain to hit the right pattern: ask the agent to undo.
 - To take back something the agent did, ask it to undo. Ctrl+U in the tracker does so too, **but only if that pattern was on the screen when the agent changed it**. Otherwise Ctrl+U, as in the original tracker, puts the older content of *another* pattern there; pressing it once more puts things right.

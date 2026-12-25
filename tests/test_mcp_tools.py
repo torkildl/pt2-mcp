@@ -440,3 +440,17 @@ def test_nothing_but_protocol_on_stdout(tracker, tmp_path):
     log.close()
     assert json.loads(json.dumps(mcp.init))["serverInfo"]["name"] == "pt2-mcp"
     assert os.path.exists(tmp_path / "stderr")
+
+
+def test_reminder_that_a_loop_goes_on(server, tracker):
+    tracker.start_api()
+    mcp = server()
+    checkpoint = mcp("create_checkpoint", label="before")["id"]
+    mcp("play_pattern", pattern=0)
+    mcp("set_note", pattern=0, row=0, channel=1, note="C-2")
+    assert "Only pattern 0 is playing" in mcp("undo")["still_looping"]
+    assert "Only pattern 0 is playing" in mcp("restore_checkpoint", id=checkpoint)["still_looping"]
+    for player in ("play_song", "stop"):
+        mcp(player)
+        mcp("set_note", pattern=0, row=0, channel=1, note="C-2")
+        assert "still_looping" not in mcp("undo")
