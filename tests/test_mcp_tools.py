@@ -9,6 +9,7 @@ import time
 import pytest
 from mcpclient import Mcp, ToolFailed
 from modfile import PERIODS, parse
+from pt2_mcp import client
 from soundfile import iff, signed8, sine, wav
 
 
@@ -21,8 +22,8 @@ def server(tracker):
         return clients[-1]
 
     yield start
-    for client in clients:
-        client.close()
+    for mcp in clients:
+        mcp.close()
 
 
 def fails(mcp, expected: str, tool: str, /, **arguments) -> str:
@@ -64,6 +65,19 @@ def test_no_tracker_restart_and_several_trackers(server, tracker):
     fails(mcp, "Several trackers", "get_song_structure")
     only = server(PT2_MCP_SOCKET=str(tracker.socket_path))
     assert only("get_song_structure")["title"] == ""
+
+
+def test_nothing_is_remembered_across_a_restart(server, tracker):
+    """What was seen in the old tracker must not make the new, empty one look changed."""
+    tracker.start_api()
+    mcp = server()
+    mcp("set_note", pattern=0, row=0, channel=1, note="C-2")
+    mcp("set_order_list", order=[0, 0])
+    tracker.proc.kill()
+    tracker.proc.wait()
+    tracker.start_api()
+    mcp("set_note", pattern=0, row=0, channel=1, note="D-2")
+    mcp("set_order_list", order=[0, 0, 0])
 
 
 def test_frozen_tracker_times_out(server, tracker):
@@ -252,18 +266,23 @@ def test_reading_some_rows(server, tracker):
     fails(mcp, "at most 4", "get_pattern", patterns=[0, 1, 2, 3, 4])
 
 
-def test_timed_out_edit(server, tracker):
-    """It may be carried out later. Then nothing may be overwritten or undone before the agent has looked again."""
-    tracker.start_api()
-    mcp = server()
-    mcp("set_song_title", title="early")  # so that nothing but the edit itself is asked for below
-    tracker.proc.send_signal(signal.SIGSTOP)
-    fails(mcp, "may still have been made", "set_song_title", title="late")
+def test_timed_out_edit(tracker, monkeypatch):
+    """It may be carried out later. Then nothing may be overwritten before the agent has looked again."""
+    api = tracker.start_api()
+    monkeypatch.setenv("XDG_RUNTIME_DIR", str(tracker.runtime))
+    agent = client.Tracker()
+    agent.remember(agent.call("get_song_info"))
+    expect = agent.expect(structure=True)
+    tracker.proc.send_signal(signal.SIGSTOP)  # after the check of the connection, before the edit
+    with pytest.raises(client.TrackerError, match="may still have been made"):
+        agent.call("apply_edits", ops=[{"op": "title", "title": "late"}], expect=expect)
     tracker.proc.send_signal(signal.SIGCONT)
     time.sleep(0.3)
-    fails(mcp, "have not read", "set_order_list", order=[0, 0])
-    assert mcp("get_song_structure")["title"] == "late"
-    mcp("set_order_list", order=[0, 0])
+    assert api("get_song_info")["title"] == "late"
+    with pytest.raises(client.TrackerError, match="changed since it was read"):
+        agent.call("apply_edits", ops=[{"op": "order", "order": [0, 0]}], expect=agent.expect(structure=True))
+    agent.remember(agent.call("get_song_info"))
+    assert agent.call("apply_edits", ops=[{"op": "order", "order": [0, 0]}], expect=agent.expect(structure=True))["changed"]
 
 
 def test_every_remaining_tool(server, tracker):

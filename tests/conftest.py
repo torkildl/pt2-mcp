@@ -114,9 +114,10 @@ class Tracker:
     def close(self) -> None:
         for api in self.apis:
             api.close()
-        for proc in reversed(self.procs):
+        for proc in self.procs:  # all of them, before anything here can fail
             with contextlib.suppress(ProcessLookupError):
                 os.killpg(proc.pid, signal.SIGKILL)
+        for proc in self.procs:
             proc.communicate(timeout=10)
         shutil.rmtree(self.runtime, ignore_errors=True)
         if self.log.exists():

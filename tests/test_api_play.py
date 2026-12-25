@@ -102,6 +102,9 @@ def test_what_is_heard(tracker):
 def test_human_recording_is_not_interrupted(tracker):
     api = tracker.start_gui()
     tracker.keys.click_in_tracker(150, 38)  # RECORD button
+    end = time.monotonic() + 5
+    while api("get_playback_state")["mode"] != "record" and time.monotonic() < end:
+        time.sleep(0.02)
     assert api("get_playback_state")["mode"] == "record"
     for method, params in [("stop", {}), ("play", {"mode": "song"}), ("set_position", {"position": 0})]:
         assert fails(api, "BUSY", method, **params).data["reason"] == "recording"
@@ -113,3 +116,15 @@ def test_stop_leaves_edit_mode_alone(tracker):
     api = tracker.start_gui()
     tracker.keys.press("space")
     assert api("stop")["mode"] == "edit"
+
+
+def test_setting_the_speed_does_not_hold_the_row(tracker):
+    """Upstream's modSetSpeed() starts the row's ticks again: repeated calls would keep the song from moving on."""
+    api = tracker.start_api()
+    api("set_tempo", tempo=32, speed=6)  # a row lasts 0.47 seconds
+    api("play", mode="song")
+    end = time.monotonic() + 2
+    while time.monotonic() < end:
+        api("set_tempo", speed=6)
+        time.sleep(0.02)
+    assert api("get_playback_state")["row"] >= 3

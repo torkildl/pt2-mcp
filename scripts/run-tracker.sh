@@ -10,6 +10,11 @@ if [ $# -lt 1 ] || [ $# -gt 2 ]; then echo "usage: $0 MUSIC_DIR [song.mod]" >&2;
 [ -x "$exe" ] || { echo "error: the tracker is not built; run scripts/build.sh" >&2; exit 1; }
 music="$(cd "$1" && pwd -P)"
 case "$music" in *:*) echo "error: the directory name must not contain a colon" >&2; exit 1 ;; esac
-song=(); if [ $# -eq 2 ]; then song=("$(realpath -e "$2")"); fi
+song=()
+if [ $# -eq 2 ]; then
+  file="$2"; [ -f "$file" ] || file="$music/$2" # also by its name in the music directory
+  [ -f "$file" ] || { echo "error: there is no file $2, neither here nor in $music" >&2; exit 1; }
+  song=("$(realpath "$file")")
+fi
 cd "$root/release/other" # protracker.ini is read from here
 PT2_MCP=1 PT2_MCP_ROOTS="$music" exec "$exe" "${song[@]}"

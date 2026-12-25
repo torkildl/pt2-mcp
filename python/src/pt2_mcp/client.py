@@ -125,6 +125,7 @@ class Tracker:
 
     def expect(self, patterns: set[int] = frozenset(), samples: set[int] = frozenset(), structure: bool = False) -> dict:
         """The "expect" parameter for a write: what the agent last saw, or empty for what it never looked at."""
+        self.call("ping")  # forgets what was seen if this is no longer the same tracker
         if not self.empty:
             self.empty = self.call("get_capabilities")["empty_etags"]
         result: dict = {}
