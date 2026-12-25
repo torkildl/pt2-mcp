@@ -454,7 +454,7 @@ uint32_t askBox(uint32_t dialogType, const char *statusText)
 
 		updateMouseCounters();
 #ifdef PT2_MCP_API
-		apiPoll();
+		apiPollInDialog();
 #endif
 		renderFrame2();
 		flipFrame();

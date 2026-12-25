@@ -599,6 +599,9 @@ static void handleSigTerm(void)
 		while (diskop.isFilling) SDL_Delay(5);
 	}
 
+#ifdef PT2_MCP_API
+	apiEndRender();
+#endif
 	if (editor.mod2WavOngoing)
 	{
 		editor.abortMod2Wav = true;

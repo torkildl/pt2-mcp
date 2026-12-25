@@ -433,6 +433,21 @@ void apiPoll(void)
 	}
 }
 
+/* The end of a render removes "the" dialog, so it must never be handled while askBox() is waiting for an answer:
+** the user would see an ordinary screen, with a question still open behind it.
+*/
+void apiPollInDialog(void)
+{
+	if (enabled && !inCall)
+		apiSocketPoll();
+}
+
+void apiEndRender(void)
+{
+	if (enabled)
+		apiRenderEnd();
+}
+
 void apiStop(void)
 {
 	if (!enabled)

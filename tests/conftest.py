@@ -102,8 +102,8 @@ class Tracker:
         self.keys.focus("ProTracker")
         return api
 
-    def screenshot(self) -> bytes:
-        return subprocess.run(["import", "-display", self.display, "-window", "root", "rgb:-"], capture_output=True, check=True,
+    def screenshot(self, area: str = "1024x800+0+0") -> bytes:
+        return subprocess.run(["import", "-display", self.display, "-window", "root", "-crop", area, "rgb:-"], capture_output=True, check=True,
                               timeout=10).stdout
 
     def quit(self) -> None:

@@ -269,6 +269,32 @@ void apiRenderPoll(void)
 		render.tooLong = editor.abortMod2Wav = true;
 }
 
+/* Upstream's own wait before quitting has two defects (UPSTREAM, U4 and U11): the clean-up is left undone, and it
+** waits forever if the render finished by itself since the last frame.
+*/
+void apiRenderEnd(void)
+{
+	if (!editor.mod2WavOngoing && !ui.mod2WavFinished)
+		return;
+
+	if (!ui.mod2WavFinished) // a complete file is kept
+		editor.abortMod2Wav = true;
+
+	while (!ui.mod2WavFinished)
+		SDL_Delay(5);
+
+	// the thread clears mod2WavOngoing as its very last act, unless it looked at abortMod2Wav before we set it
+	for (int32_t i = 0; i < 20 && editor.abortMod2Wav && editor.mod2WavOngoing; i++)
+		SDL_Delay(5);
+
+	editor.mod2WavOngoing = true;
+	ui.updateMod2WavDialog = true;
+	updateMod2WavDialog();
+
+	if (render.before != NULL)
+		finishRender();
+}
+
 void apiRenderStop(void) // the program is about to exit
 {
 	if (render.before == NULL)
@@ -305,6 +331,9 @@ cJSON *apiStartRender(const cJSON *params, apiError_t *err)
 	struct stat st;
 	if (!overwrite && lstat(path, &st) == 0)
 		return apiFail(err, "EXISTS", "the file exists already");
+
+	if (apiDiskBusy(err)) // upstream may change directory, which a scan depends on
+		return NULL;
 
 	const char *problem = findRenderProblem(loops);
 	if (problem != NULL)

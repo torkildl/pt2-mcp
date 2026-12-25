@@ -22,7 +22,7 @@ pt2-clone is BSD 3-Clause, © 2010-2026 Olav Sørensen. `LICENSE` and `LICENSES.
 | `README.md` | Moved to `docs/upstream-README.md`; ours took its place |
 | `.gitignore` | Lines appended |
 | `CMakeLists.txt` | Option `PT2_MCP_API` (off by default) adding `src/api/` |
-| `src/pt2_main.c` | Start, one poll per frame, stop; inside `#ifdef PT2_MCP_API` |
+| `src/pt2_main.c` | Start, one poll per frame, end of a render before the quit question, stop; inside `#ifdef PT2_MCP_API` |
 | `src/pt2_askbox.c` | One poll per frame in the dialog loop, and a guard so that API calls never open a dialog; inside `#ifdef` |
 | `LICENSES.txt` | One line for cJSON |
 
@@ -53,6 +53,8 @@ pt2-clone is BSD 3-Clause, © 2010-2026 Olav Sørensen. `LICENSE` and `LICENSES.
 | U8 | The audio callback itself can set and clear `audio.locked` (via `doStopIt()`), so main-thread code that tests the flag may skip a needed lock. | From reading only | Always lock unconditionally |
 | U9 | FLAC loading without downsampling writes up to twice the slot size, into the next sample; a frame with more channels than the header says writes through missing buffers. | From reading only | FLAC refused in the API (D17) |
 | U10 | 24-bit AIFF data is read misaligned, giving noise, unless the number of values is a multiple of 4. | From reading only | 24-bit AIFF refused in the API |
+| U11 | Quitting waits for `mod2WavOngoing` to become false, but the thread only clears it if it saw `abortMod2Wav`. If the render finished by itself since the last frame, the program hangs forever. | Verified: 4 of 4 with a one-row song; `test_quit_just_after_a_short_render` | `apiEndRender()` completes the render before upstream's wait |
+| U12 | The MOD2WAV thread does not check that it can reopen the file for the fade-out. If the file was deleted meanwhile, the program crashes. | Verified with ASan by deleting our temporary file during a render with `fade_seconds` | Not handled; needs an outside deletion at that moment |
 
 ## Build notes
 

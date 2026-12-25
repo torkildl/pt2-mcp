@@ -171,3 +171,42 @@ def test_quit_while_rendering(tracker):
     tracker.proc.send_signal(signal.SIGINT)
     assert tracker.proc.wait(timeout=20) == 0
     assert os.listdir(tracker.files) == ["in.mod"], "no temporary file may be left"
+
+
+def test_quit_question_during_a_render(tracker):
+    """The clean-up after the aborted render used to remove the question, which then still waited for a key."""
+    api = tracker.start_gui()
+    load(tracker, api, {0: {(0, 0): (PERIODS[0], 1, 15, 31), (1, 1): (0, 0, 15, 32)}}, [0] * 128)
+    api("apply_edits", ops=[{"op": "title", "title": "unsaved"}])
+    tracker.proc.send_signal(signal.SIGINT)
+    time.sleep(0.5)
+    dialog = "208x78+512+247"  # the scopes behind it may differ
+    question = tracker.screenshot(dialog)
+    tracker.keys.press("n")
+    time.sleep(0.3)
+    assert tracker.screenshot(dialog) != question
+    api("start_render", path=str(tracker.files / "x.wav"), loops=50, max_seconds=3600)
+    tracker.proc.send_signal(signal.SIGINT)
+    time.sleep(0.8)
+    assert api("get_playback_state")["busy"] == "dialog"
+    assert tracker.screenshot(dialog) == question, "the question must be on the screen"
+    fails(api, "BUSY", "new_song", discard_unsaved=True)
+    tracker.keys.press("n")
+    time.sleep(0.3)
+    assert api("get_render_status")["state"] == "cancelled" and api("get_playback_state")["busy"] is None
+    assert api("get_song_info")["title"] == "unsaved"
+    api("start_render", path=str(tracker.files / "y.wav"), max_seconds=1)
+    assert wait(api)["state"] == "failed", "the song is longer than a second"
+    tracker.assert_healthy()
+
+
+@pytest.mark.parametrize("delay", [0, 0.001, 0.002, 0.004, 0.01])
+def test_quit_just_after_a_short_render(tracker, delay):
+    """Upstream defect U11: waited forever for a render that had already finished."""
+    api = tracker.start_api(variant="release")
+    load(tracker, api, {0: {(0, 0): (PERIODS[0], 1, 15, 1), (0, 1): (0, 0, 11, 0)}})
+    api("start_render", path=str(tracker.files / "x.wav"))
+    time.sleep(delay)
+    tracker.proc.send_signal(signal.SIGINT)
+    assert tracker.proc.wait(timeout=5) == 0
+    assert set(os.listdir(tracker.files)) <= {"in.mod", "x.wav"}
