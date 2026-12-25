@@ -16,11 +16,12 @@ Updated 2026-12-25.
 - Codex CLI 0.180.0, through its `app-server` and without login: finds the tracker, lists and calls the tools.
 - The scenario with the official MCP SDK client; the saved module read by libopenmpt with the same duration.
 
+- Public since 2026-12-25 as a fork, https://github.com/torkildl/pt2-mcp (remote `origin`). The tests pass there too (Ubuntu, GitHub Actions), and a fresh download builds as the README says.
+
 **Not verified:**
 
 - Response time when the window is hidden or covered (D4). 17 ms at most on a virtual display.
 - A whole session with Codex and its model: not logged in on this machine.
-- The CI workflow: never pushed.
 - Rendering with a full disk, and file systems without hard links: handled in the code, not tested.
 - VBlank timing: song durations in `analyze_song` assume CIA timing, the default.
 

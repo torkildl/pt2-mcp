@@ -133,5 +133,5 @@ Tests that promised more than they checked: the comparison of durations left out
 | Speed with a hidden window | Minimise the tracker, ask "what is the title of the song in ProTracker?". It should take no longer than with the window visible. Then cover it completely with another window and repeat |
 | The question when quitting | Change something, ask the agent to render the song with `loops` 50, and close the window at once. "ARE YOU SURE?" must be visible. Answer NO; the tracker must go on working |
 | A session with Codex | `codex login`, set it up as in the user guide, ask it for a short tune |
-| CI | Runs at the first push |
+| CI | Done since: passed at the first push, 2026-12-25 |
 | Full disk, file systems without hard links | By reading only |

@@ -47,4 +47,4 @@ Every test uses the real tracker; nothing is mocked. "Human" input is real key p
 
 Known upstream defects are strict `xfail` tests: if one starts passing, the run fails and `docs/UPSTREAM.md` must be updated.
 
-CI (`.github/workflows/ci.yml`) runs the same script. It has not run yet, since nothing is pushed.
+CI (`.github/workflows/ci.yml`) runs the same script. It runs on GitHub at every push.
