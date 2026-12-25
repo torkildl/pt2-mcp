@@ -11,7 +11,7 @@ Updated 2026-12-25.
 - `scripts/test.sh`: 232 passed, 2 expected failures (upstream defects U1 and U2), about 25 s. Also from a fresh clone.
 - The complete MVP scenario through MCP against the real tracker, with key presses for the human part, on a virtual display.
 - Claude Code 2.1.358, twice, on a tracker without a real screen: composed, arranged, played, validated and saved a tune; and loaded, analysed, extended, rendered and saved the example while another client changed the same pattern. It noticed, read again and kept the other change.
-- On the owner's desktop with real sound (2026-12-25): Claude Code composed, saved, rendered and played a 46-second tune with synthesized samples. The owner heard it and nothing sounded off. This was before the fixes of the review. The automated tests still only read what would go to the sound card.
+- On the owner's desktop with real sound (2026-12-25): Claude Code composed, saved, rendered and played a 46-second tune with synthesized samples. The owner heard it and nothing sounded off. This was before the fixes of the review. After them the owner reported no problems in use (2026-12-25), without saying which of the checks by hand in `docs/REVIEW.md` were done. The automated tests still only read what would go to the sound card.
 
 - Codex CLI 0.180.0, through its `app-server` and without login: finds the tracker, lists and calls the tools.
 - The scenario with the official MCP SDK client; the saved module read by libopenmpt with the same duration.
