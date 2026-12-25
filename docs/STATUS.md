@@ -11,10 +11,10 @@ Updated 2026-12-25.
 - `scripts/test.sh`: 172 passed, 2 expected failures (upstream defects U1 and U2), about 15 s. Also from a fresh clone.
 - The complete MVP scenario through MCP against the real tracker, with key presses for the human part, on a virtual display.
 - Claude Code 2.1.358, twice, on a tracker without a real screen: composed, arranged, played, validated and saved a tune; and loaded, analysed, extended, rendered and saved the example while another client changed the same pattern. It noticed, read again and kept the other change.
+- On the owner's desktop with real sound (2026-12-25): Claude Code composed, saved, rendered and played a 46-second tune with synthesized samples. The owner heard it and nothing sounded off. The automated tests still only read what would go to the sound card.
 
 **Not verified:**
 
-- The tracker on a real desktop with real sound, and whether the music sounds good. Tests only read what would go to the sound card.
 - Response time when the window is hidden or covered (D4). 17 ms at most on a virtual display.
 - Codex: not logged in on this machine. Its configuration is documented but untested.
 - The CI workflow: never pushed.
@@ -29,7 +29,7 @@ Updated 2026-12-25.
 
 **Needs the owner:**
 
-1. Try it on the desktop with sound, following `docs/USER_GUIDE.md`. Cover or minimise the tracker window and ask the agent for something, to see whether it becomes slow.
+1. Continue the trial on the desktop, following `docs/USER_GUIDE.md`; composing and playing with sound works. Cover or minimise the tracker window and ask the agent for something, to see whether it becomes slow.
 2. `codex login`, so that Codex can be tested.
 3. Decide whether to publish the repository; CI runs only then.
 
