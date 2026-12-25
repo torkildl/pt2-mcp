@@ -36,7 +36,9 @@ What an implementer or agent must know about ProTracker data. Taken from the sou
 
 - Rows last `speed` ticks (`F01`-`F1F`, default 6). Tick rate is set by tempo (`F20`-`FFF`, default 125 = 50 Hz). In VBlank mode every `Fxx` sets speed.
 - `F00` stops the song. `Bxx` jumps to order xx. `Dxx` breaks to row xx **in decimal digits**: `D32` is row 32. Rows above 63 become 0.
-- `E6x` loops within a pattern, `EEx` delays by whole rows. A tempo change takes effect one tick late.
+- `E6x` loops within a pattern, `EEx` delays by whole rows. With `Bxx` or `Dxx` in the same row, in any channel, **the row jumped to is skipped**; with `E6x`, the loop is counted during the delay too and may never end. A tempo change takes effect one tick late.
+- **Speed and tempo are not reset** when the song starts again or by PLAY; only loading and rendering start at 6 and 125. A song that changes them should set them in its first row.
+- `3xx` on a silent channel and `EDx` with x not below the speed give no sound.
 - The replayer runs ahead of what is heard by about one audio buffer (1024 frames, 21 ms at 48 kHz), and `song->row` is already the next row. `currRow`, `currPos` and `currPattern` are the displayed ones.
 
 ## Saving

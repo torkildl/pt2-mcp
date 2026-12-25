@@ -4,16 +4,19 @@ Lets AI agents inspect, compose, edit, arrange, analyse and play music in a runn
 
 The agent works in the tracker itself: it writes patterns, imports or synthesises samples, arranges, plays, saves and renders, and what it does appears on your screen. It does not overwrite what you do meanwhile.
 
-Works on Linux with Claude Code. See [docs/STATUS.md](docs/STATUS.md) for what is and is not verified.
+Works on Linux with Claude Code; the connection from Codex is tested too. What an independent review found and what remains is in [docs/REVIEW.md](docs/REVIEW.md). See [docs/STATUS.md](docs/STATUS.md) for what is and is not verified.
 
 This is a fork of pt2-clone by Olav Sørensen (8bitbubsy). It is not an official pt2-clone release; please do not report problems with this fork upstream. The original readme is kept in [docs/upstream-README.md](docs/upstream-README.md).
 
 ## Quick start (Ubuntu)
 
+Needs `cmake`, a C compiler and [uv](https://docs.astral.sh/uv/).
+
 ```
 scripts/bootstrap-deps.sh                 # SDL2 headers and test tools into .deps/, no sudo
 scripts/build.sh release
-claude mcp add pt2 -- uv run --project "$PWD/python" pt2-mcp
+uv sync --project python --no-dev          # the MCP server and what it needs
+claude mcp add --scope user pt2 -- uv run --project "$PWD/python" pt2-mcp
 scripts/run-tracker.sh ~/Music            # the folder that the agent may use
 ```
 
@@ -28,6 +31,7 @@ Agent access is off unless the tracker is started this way. It never opens a net
 | [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Installing, using, example prompts, troubleshooting |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents. Start here to develop. |
 | [docs/STATUS.md](docs/STATUS.md) | Where the project stands and the exact next task |
+| [docs/REVIEW.md](docs/REVIEW.md) | Independent review: findings, fixes, verdict |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Ordered milestones with acceptance criteria |
 | [docs/ARCHITECTURE.md](docs/ARCHITECTURE.md) | Source audit and design |
 | [docs/API.md](docs/API.md) | JSON API between tracker and MCP server |

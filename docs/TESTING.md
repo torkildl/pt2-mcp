@@ -1,6 +1,6 @@
 # Testing
 
-`scripts/test.sh` builds three variants in parallel, runs `ruff`, then all tests on up to 14 workers (about 15 s on 22 cores). Extra arguments go to pytest: `scripts/test.sh -k pitch`.
+`scripts/test.sh` builds three variants in parallel, runs `ruff`, then all tests on up to 14 workers (about 25 s on 22 cores). Extra arguments go to pytest: `scripts/test.sh -k pitch`.
 
 ## Builds
 
@@ -36,10 +36,12 @@
 | `test_api_play.py` | Playback control, and what is heard |
 | `test_api_render.py` | Repeatable output, limits, cancelling, quitting during a render |
 | `test_mcp_stdio.py`, `test_mcp_tools.py` | The MCP server through a real pipe: three protocol versions, missing, restarted and frozen tracker, messages, two agents, **the complete MVP scenario** |
-| `test_analysis.py` | Known answers, and song durations against the tracker's own renderer |
+| `test_analysis.py` | Known answers; and against the tracker's own renderer: durations of songs with any mix of jumps, breaks, loops and delays, and how much of the time a channel is heard |
 | `test_python_units.py`, `test_docs.py` | Notation, effects, synthesis; documentation and example module |
 
 Every test uses the real tracker; nothing is mocked. "Human" input is real key presses and mouse clicks (XTEST) in a window on a virtual display. Files are checked with `tests/modfile.py` and `tests/soundfile.py`, which share no code with the tracker. All music and sound is synthetic.
+
+**Is a test worth anything?** Break the code on purpose and see whether it fails. The review did so in 29 places; the results are in `docs/REVIEW.md`. Run a new regression test against the code before the fix as well.
 
 **Not covered by automatic tests:** a real desktop, sound card and ears. The "sound" tests read what SDL would send to the sound card. A test with a real agent costs model use and is done by hand: start `scripts/run-tracker.sh`, then `claude -p "..." --mcp-config file.json --strict-mcp-config --allowedTools mcp__pt2`.
 

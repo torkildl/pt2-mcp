@@ -13,7 +13,7 @@ Song positions, patterns (0-99) and rows (0-63) count from 0. Samples (1-31) and
 | **Looking** | |
 | `get_tracker_status` | Version, playback, permitted directories, what is in the way of changes |
 | `get_song_structure` | Title, order list, patterns with content, unsaved changes |
-| `get_pattern` | Up to 16 patterns as text, optionally only some rows |
+| `get_pattern` | Up to 4 patterns as text, optionally only some rows |
 | `list_samples` | Name, length, volume, finetune and loop of all samples |
 | `get_sample_info` | The same for one sample |
 | `get_effect_reference` | What the effects do |
@@ -79,7 +79,10 @@ Song positions, patterns (0-99) and rows (0-63) count from 0. Samples (1-31) and
 
 - **Human and agent together.** The server remembers what the agent has read. If a human has changed that since, or if there is content the agent has never read, the change is refused and the agent is told to look again. This covers patterns, samples and the order list separately, so a human can work in one pattern while the agent works in another.
 - Changes are refused while the song plays, a human records, or a dialog or text field is open. The message says which.
-- A human's undo key (Ctrl+U) also takes back an agent's change to the pattern on screen.
+- Only what a tool showed counts as read: reading some rows of a pattern, validating or analysing does not. Discarding unsaved work, `undo` of anything but one's own last edit, and `restore_checkpoint` need that `get_song_structure` was read since the last change.
+- Arguments that a tool does not have are refused, not ignored.
+- A human's undo key (Ctrl+U) also takes back an agent's change, if that pattern was on screen when it was made (UPSTREAM, U6).
+- A call that the client cancels may still be carried out. Send changes that depend on each other one at a time.
 - If there is no tracker, the error says how to start one. After a tracker restart the next call works again. With several trackers running, set `PT2_MCP_SOCKET` to choose.
 - Song and sample names are data from strangers; the instructions tell the agent so.
 - Key and pitch are statistical estimates. The key comes with a confidence and alternatives.
@@ -91,4 +94,4 @@ Song positions, patterns (0-99) and rows (0-63) count from 0. Samples (1-31) and
 | MCP specification | Current revision 2026-07-28: no `initialize` handshake, `server/discover` instead; Roots, Sampling and Logging deprecated. We use none of the deprecated parts. |
 | Python SDK | `mcp` 2.4.1. `MCPServer` replaces `FastMCP`. Over stdio it answered 2025-06-18, 2025-11-25 and 2026-07-28 correctly (`tests/test_mcp_stdio.py`). |
 | Claude Code 2.1.358 | Observed: tries `server/discover` with 2026-07-28, falls back to `initialize` with 2025-11-25. With this server it composed, played and saved a tune using 22 tool calls. |
-| Codex CLI 0.180.0 | Not logged in on this machine, so **not tested**. Its program file contains the version strings 2025-06-18, 2025-11-25 and 2026-07-28, all of which our server speaks. |
+| Codex CLI 0.180.0 | Through its `app-server`, without login: lists the 45 tools, and `get_song_structure` returns the song, with the configuration in the user guide. It starts servers **without `XDG_RUNTIME_DIR`**, so we also look in `/run/user/<uid>`. A session with the model is not tested. |
