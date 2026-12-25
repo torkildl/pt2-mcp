@@ -2,24 +2,30 @@
 
 Lets AI agents inspect, compose, edit, arrange, analyse and play music in a running [ProTracker 2 clone](https://github.com/8bitbubsy/pt2-clone) through the Model Context Protocol, while a human uses the same window.
 
-**Status: groundwork only.** The unmodified tracker builds and runs, and the design is settled, but no agent functionality exists yet. See [docs/STATUS.md](docs/STATUS.md).
+The agent works in the tracker itself: it writes patterns, imports or synthesises samples, arranges, plays, saves and renders, and what it does appears on your screen. It does not overwrite what you do meanwhile.
+
+Works on Linux with Claude Code. See [docs/STATUS.md](docs/STATUS.md) for what is and is not verified.
 
 This is a fork of pt2-clone by Olav Sørensen (8bitbubsy). It is not an official pt2-clone release; please do not report problems with this fork upstream. The original readme is kept in [docs/upstream-README.md](docs/upstream-README.md).
 
 ## Quick start (Ubuntu)
 
 ```
-scripts/bootstrap-deps.sh     # SDL2 headers + Xvfb into .deps/, no sudo
-scripts/build.sh release      # -> build/release/bin/pt2-clone
-scripts/test.sh               # builds, lints and runs all tests
+scripts/bootstrap-deps.sh                 # SDL2 headers and test tools into .deps/, no sudo
+scripts/build.sh release
+claude mcp add pt2 -- uv run --project "$PWD/python" pt2-mcp
+scripts/run-tracker.sh ~/Music            # the folder that the agent may use
 ```
 
-To start the tracker by hand: `cd release/other && ../../build/release/bin/pt2-clone [song.mod]` (it reads `protracker.ini` from the current directory).
+Then ask, for instance: "Make a short tune in ProTracker with synthesised samples, and play it." More in the [user guide](docs/USER_GUIDE.md).
+
+Agent access is off unless the tracker is started this way. It never opens a network port.
 
 ## Documentation
 
 | File | Contents |
 |---|---|
+| [docs/USER_GUIDE.md](docs/USER_GUIDE.md) | Installing, using, example prompts, troubleshooting |
 | [AGENTS.md](AGENTS.md) | Rules for coding agents. Start here to develop. |
 | [docs/STATUS.md](docs/STATUS.md) | Where the project stands and the exact next task |
 | [docs/ROADMAP.md](docs/ROADMAP.md) | Ordered milestones with acceptance criteria |

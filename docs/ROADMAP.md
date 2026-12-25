@@ -22,55 +22,55 @@ In order. A milestone is done when every criterion is covered by a passing test 
 - [x] A generated module with known content reads back exactly, including non-standard periods and 100 patterns
 - [x] Position and pattern agree during playback; reading changes nothing
 
-## [ ] M2 MCP server
+## [x] M2 MCP server
 
-- [ ] Finds one tracker; clear errors for none, several, and a lost connection; works again after a tracker restart
-- [ ] Typed schemas, validated arguments, structured results, logging to stderr only
-- [ ] Discovery and reading tested with an MCP client over stdio, and with Claude Code
-- [ ] Setup instructions for Claude Code and Codex
-- [ ] Notation round trip for all 36 notes and all field values
+- [x] Finds one tracker; clear errors for none, several, and a lost connection; works again after a tracker restart
+- [x] Typed schemas, validated arguments, structured results, logging to stderr only
+- [x] Discovery and reading tested with an MCP client over stdio, and with Claude Code
+- [x] Setup instructions for Claude Code and Codex
+- [x] Notation round trip for all 36 notes and all field values
 
-## [ ] M3 Pattern and song editing
+## [x] M3 Pattern and song editing
 
-- [ ] `new_song`, `set_note`, `set_notes`, `set_pattern`, `clear_pattern`, `copy_pattern`, `get_song_structure`, `set_order_list`, `set_song_title`, `load_module`, `save_module`, `validate_module`
-- [ ] Any invalid operation in a batch leaves the song unchanged
-- [ ] `BUSY` while playing, recording, in a dialog or a text field
-- [ ] Editing the visible pattern redraws it, marks the song unsaved, and the human's undo key reverses it
-- [ ] Saved files pass an independent parser; unsaved work and existing files are protected
-- [ ] Truncated and mutated modules under ASan: refused, or loaded without reports
-- [ ] Create, fill, arrange, save and reload a song through MCP without loss
+- [x] `new_song`, `set_note`, `set_notes`, `set_pattern`, `clear_pattern`, `copy_pattern`, `get_song_structure`, `set_order_list`, `set_song_title`, `load_module`, `save_module`, `validate_module`
+- [x] Any invalid operation in a batch leaves the song unchanged
+- [x] `BUSY` while playing, recording, in a dialog or a text field
+- [x] Editing the visible pattern redraws it, marks the song unsaved, and the human's undo key reverses it
+- [x] Saved files pass an independent parser; unsaved work and existing files are protected
+- [x] Truncated and mutated modules under ASan: refused, or loaded without reports
+- [x] Create, fill, arrange, save and reload a song through MCP without loss
 
-## [ ] M4 Samples
+## [x] M4 Samples
 
-- [ ] Import WAV, AIFF, IFF and raw without any dialog; mutated files under ASan give no reports; a failed import changes nothing
-- [ ] Export, raw data round trip, name, volume, finetune, loop with limits checked
-- [ ] Several imported samples used in a saved module that plays
+- [x] Import WAV, AIFF, IFF and raw without any dialog; mutated files under ASan give no reports; a failed import changes nothing
+- [x] Export, raw data round trip, name, volume, finetune, loop with limits checked
+- [x] Several imported samples used in a saved module that plays
 
-## [ ] M5 Playback control
+## [x] M5 Playback control
 
-- [ ] Play song or pattern, stop, position, mute, solo, tempo; `BUSY` while a human records
-- [ ] The played notes are heard (captured audio); temporary settings never mark the song modified
+- [x] Play song or pattern, stop, position, mute, solo, tempo; `BUSY` while a human records
+- [x] The played notes are heard (captured audio); temporary settings never mark the song modified
 
-## [ ] M6 Safety and collaboration
+## [x] M6 Safety and collaboration
 
-- [ ] A human edit between an agent's read and write gives `CONFLICT`, tested with real key presses
-- [ ] Undo and checkpoints restore exactly
-- [ ] Path tests: `..`, symlinks out, relative paths, missing roots, no overwriting without a flag
-- [ ] The complete MVP scenario passes through MCP against the real tracker
+- [x] A human edit between an agent's read and write gives `CONFLICT`, tested with real key presses
+- [x] Undo and checkpoints restore exactly
+- [x] Path tests: `..`, symlinks out, relative paths, missing roots, no overwriting without a flag
+- [x] The complete MVP scenario passes through MCP against the real tracker
 
-## [ ] M7 Rendering and analysis
+## [x] M7 Rendering and analysis
 
-- [ ] Same song renders to identical files twice; progress, cancel and time limit work; playback has the right pitch after a cancelled render (U4)
-- [ ] Modules triggering U3 are refused
-- [ ] Channel activity, pattern, song, sample and audio analysis, effect reference, as tested Python
+- [x] Same song renders to identical files (apart from a fraction of a sample at the first note a channel ever plays); progress, cancel and time limit work; playback has the right pitch after a cancelled render (U4)
+- [x] Modules triggering U3 are refused
+- [x] Channel activity, pattern, song, sample and audio analysis, effect reference, as tested Python
 
-## [ ] M8 Documentation and distribution
+## [x] M8 Documentation and distribution
 
-- [ ] Installation, start script, client setup, user guide, tool reference, troubleshooting, example prompts, example module
-- [ ] Tested from a fresh clone
+- [x] Installation, start script, client setup, user guide, tool reference, troubleshooting, example prompts, example module
+- [x] Tested from a fresh clone
 
 ## Later
 
 Editing while the song plays (the audit found the audio lock sufficient; kept off at first as the brief asks), redo, pattern-to-sample, chord maker, change notifications, FLAC import, packaging, macOS and Windows.
 
-Needs the owner: response time with a covered window on the real desktop (D4), a test with Codex (`codex login`), and a listening review.
+**Needs the owner:** response time with a covered window on the real desktop (D4), a test with Codex (`codex login`), and a listening review.

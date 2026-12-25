@@ -1,49 +1,88 @@
 # MCP tools
 
-**Planned.** Only the `server_info` placeholder exists. Tools are few and batch-oriented, because each costs context and each call costs a round trip.
+What an agent can do. The full parameter descriptions are in the tool schemas themselves (`python/src/pt2_mcp/server.py`), which the client shows to the agent. `tests/test_docs.py` checks that this list is complete.
 
-| Tool | Milestone | Purpose | Changes |
-|---|---|---|---|
-| `tracker_status` | M3 | Connected? Playing where? Unsaved? Busy? | – |
-| `get_song` | M3 | Name, order, samples, used patterns | – |
-| `read_patterns` | M3 | Up to 16 patterns as text, optional row and channel range | – |
-| `play`, `stop`, `set_mutes` | M3 | Playback | playback |
-| `edit_song` | M4 | One atomic batch: pattern text, order, names, sample settings; `dry_run` | song, undoable |
-| `transform_pattern` | M8 | Transpose, copy, move, fill rows, replace sample; becomes one `edit_song` | song, undoable |
-| `undo`, `redo` | M4 | Agent's own changes only | song |
-| `save_module`, `load_module`, `new_song` | M5 | Files in permitted directories | files / whole song |
-| `read_sample`, `load_sample`, `write_sample` | M6 | Sample summary, from file, or generated (basic waveforms, noise) | song, undoable |
-| `render_wav`, `render_status`, `cancel_render` | M7 | Export | files, stops playback |
-| `analyze_song`, `analyze_audio` | M8 | Notes, key estimate, density, unused material, risky effects; level and clipping of a render | – |
+## Numbering
 
-Annotations: reading tools are `readOnlyHint`; `load_module`, `new_song` and overwriting saves are `destructiveHint`.
+Song positions, patterns (0-99) and rows (0-63) count from 0. Samples (1-31) and channels (1-4) count from 1. All numbers are decimal, although the tracker's screen shows sample numbers in hex. Only effects are written in hex, as in every tracker.
+
+## Tools
+
+| Tool | Purpose |
+|---|---|
+| **Looking** | |
+| `get_tracker_status` | Version, playback, permitted directories, what is in the way of changes |
+| `get_song_structure` | Title, order list, patterns with content, unsaved changes |
+| `get_pattern` | Up to 16 patterns as text, optionally only some rows |
+| `list_samples` | Name, length, volume, finetune and loop of all samples |
+| `get_sample_info` | The same for one sample |
+| `get_effect_reference` | What the effects do |
+| `validate_module` | Problems in the song in the tracker, or in a file |
+| **Composing** (undoable) | |
+| `set_pattern` | Replace a whole pattern from text |
+| `set_notes` | Change many cells, also across patterns; all or none |
+| `set_note` | Change one cell |
+| `clear_pattern` | Empty a pattern |
+| `copy_pattern` | Copy one pattern over another |
+| `set_order_list` | Arrangement and song length |
+| `set_song_title` | At most 20 characters |
+| **Songs and files** | |
+| `new_song` | Refused if there is unsaved work, unless told to discard it. Undoable |
+| `load_module` | As `new_song` |
+| `save_module` | Never overwrites unless told to |
+| **Samples** (undoable) | |
+| `import_sample` | WAV, AIFF, IFF or raw 8-bit |
+| `synthesize_sample` | Simple waveforms and drums without any file |
+| `export_sample` | WAV |
+| `set_sample_name` | At most 22 characters |
+| `set_sample_volume` | 0-64 |
+| `set_sample_finetune` | -8 to 7, in 1/8 semitones |
+| `set_sample_loop` | Set or remove the loop |
+| **Playback** (never changes the song) | |
+| `play_song` | From any position |
+| `play_pattern` | Repeats one pattern |
+| `stop` | Stop playback |
+| `get_playback_state` | Position, row, tempo, mutes |
+| `set_playback_position` | Also to show a pattern to the user |
+| `mute_channel` | Mute or unmute |
+| `solo_channel` | Hear one channel, or all again |
+| `set_playback_tempo` | For listening only. To change the song, write an `Fxx` effect |
+| **Safety** | |
+| `undo` | Newest change made through MCP |
+| `create_checkpoint` | Remember the song; lasts until the tracker closes |
+| `list_checkpoints` | Also lists what `undo` can take back |
+| `restore_checkpoint` | Itself undoable |
+| `delete_checkpoint` | At most 20 are kept |
+| **Rendering and analysis** | |
+| `render_wav` | Whole song to a file, faster than real time |
+| `get_render_status` | For renders that take longer than the first call waits |
+| `cancel_render` | Leaves no file |
+| `analyze_pattern` | Notes, rhythm, samples, effects, repetition |
+| `analyze_song` | Duration, estimated key, repetition, unused material |
+| `get_channel_activity` | How much each channel is used, and by what |
+| `analyze_sample` | Duration, levels, estimated pitch |
+| `analyze_rendered_audio` | Peak, RMS, clipping, silence, loudness over time |
 
 ## Pattern text
 
 ```
-pattern 03 etag 9f2c51e07ab3d416
-row | ch1        | ch2        | ch3        | ch4
-00  | C-2 01 000 | --- 00 000 | E-3 03 C20 | G-3 03 C20
-04  | C-2 01 000 | --- 00 A04 | --- 00 000 | --- 00 000
+00 | C-2 01 000 | --- 00 000 | E-3 03 C20 | G-3 03 C20
+04 | C-2 01 000 | --- 00 A04 | --- 00 000 | --- 00 000
 ```
 
-- A cell is note, sample (decimal, 01-31), then effect (hex command and two hex digits). The GUI shows sample numbers in hex; the tool descriptions must say so.
-- Notes are `C-1` to `B-3`; flats are accepted on input. A period outside the table appears as `?` and its number, and can be read but not written.
-- Empty rows are left out of reads, and rows left out of writes are unchanged. In writes, `.` in place of a field keeps it: `... .. C10` changes only the effect, `--- 00 000` clears the cell.
+- Row number, then for each channel: note, sample (decimal, `00` is none), effect (one hex digit for the command and two for the parameter).
+- Notes are `C-1` to `B-3`; `C2` and `Bb1` are also accepted. A period outside the table, which loaded files can contain, is shown as `?` and its number.
+- Empty rows are left out of reads. In `set_pattern`, rows that are left out become empty: it replaces the pattern.
+- In `set_note` and `set_notes`, a field that is **left out** keeps its value, and `"---"`, `0` or `"000"` **clears** it.
 
 ## Behaviour
 
-- `edit_song` passes on the etags the agent saw. On `CONFLICT` the message says that a human changed those patterns and to read them again.
-- Errors are raised as `ToolError` with the cause and what to do, e.g. "Row 12, channel 2: H-2 is not a note".
-- Data from modules (song and sample names, often used for messages) is untrusted text and is returned as data only.
-- No automatic start of the tracker; if none is found, the error explains how to start one with `PT2_MCP=1`.
-
-## Client setup (from M3)
-
-```
-claude mcp add pt2 -- uv run --project /path/to/pt2-mcp/python pt2-mcp
-codex mcp add pt2 -- uv run --project /path/to/pt2-mcp/python pt2-mcp
-```
+- **Human and agent together.** The server remembers what the agent has read. If a human has changed that since, or if there is content the agent has never read, the change is refused and the agent is told to look again. This covers patterns, samples and the order list separately, so a human can work in one pattern while the agent works in another.
+- Changes are refused while the song plays, a human records, or a dialog or text field is open. The message says which.
+- A human's undo key (Ctrl+U) also takes back an agent's change to the pattern on screen.
+- If there is no tracker, the error says how to start one. After a tracker restart the next call works again. With several trackers running, set `PT2_MCP_SOCKET` to choose.
+- Song and sample names are data from strangers; the instructions tell the agent so.
+- Key and pitch are statistical estimates. The key comes with a confidence and alternatives.
 
 ## Protocol compatibility (checked 2026-12-25)
 
@@ -51,5 +90,5 @@ codex mcp add pt2 -- uv run --project /path/to/pt2-mcp/python pt2-mcp
 |---|---|
 | MCP specification | Current revision 2026-07-28: no `initialize` handshake, `server/discover` instead; Roots, Sampling and Logging deprecated. We use none of the deprecated parts. |
 | Python SDK | `mcp` 2.4.1. `MCPServer` replaces `FastMCP`. Over stdio it answered 2025-06-18, 2025-11-25 and 2026-07-28 correctly (`tests/test_mcp_stdio.py`). |
-| Claude Code 2.1.358 | Observed: tries `server/discover` with 2026-07-28, falls back to `initialize` with 2025-11-25. A tool call to an SDK 2.4.1 server succeeded. |
+| Claude Code 2.1.358 | Observed: tries `server/discover` with 2026-07-28, falls back to `initialize` with 2025-11-25. With this server it composed, played and saved a tune using 22 tool calls. |
 | Codex CLI 0.180.0 | Not logged in on this machine, so **not tested**. Its program file contains the version strings 2025-06-18, 2025-11-25 and 2026-07-28, all of which our server speaks. |

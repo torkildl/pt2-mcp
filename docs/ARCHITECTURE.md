@@ -7,7 +7,7 @@ MCP client (Claude Code / Codex)
       | MCP over stdio
 Python server, python/src/pt2_mcp      formats, translates, explains; holds no song state
       | newline-delimited JSON over a private Unix socket (docs/API.md)
-C API, src/api/                        validates, applies, journals; authoritative
+C API, src/api/                        validates, applies, keeps undo; authoritative
       | plain function calls on the main thread
 pt2-clone: data structures, replayer, loaders, MOD2WAV
 ```
