@@ -78,7 +78,8 @@ Song positions, patterns (0-99) and rows (0-63) count from 0. Samples (1-31) and
 ## Behaviour
 
 - **Human and agent together.** The server remembers what the agent has read. If a human has changed that since, or if there is content the agent has never read, the change is refused and the agent is told to look again. This covers patterns, samples and the order list separately, so a human can work in one pattern while the agent works in another.
-- Changes are refused while the song plays, a human records, or a dialog or text field is open. The message says which.
+- **While the song plays,** notes, patterns, order list, title and sample settings can be changed, and `undo` and checkpoints work. The sound goes on; a changed row is heard when it is played next. `play_pattern` repeats one pattern, which suits trying things out. New songs, loading, saving, importing, exporting, making samples and rendering need playback to be stopped.
+- Changes are refused while a human records, or a dialog or text field is open. The message says which.
 - Only what a tool showed counts as read: reading some rows of a pattern, validating or analysing does not. Discarding unsaved work, `undo` of anything but one's own last edit, and `restore_checkpoint` need that `get_song_structure` was read since the last change.
 - Arguments that a tool does not have are refused, not ignored.
 - A human's undo key (Ctrl+U) also takes back an agent's change, if that pattern was on screen when it was made (UPSTREAM, U6).

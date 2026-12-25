@@ -56,6 +56,7 @@ pt2-clone is BSD 3-Clause, © 2010-2026 Olav Sørensen. `LICENSE` and `LICENSES.
 | U10 | 24-bit AIFF data is read misaligned, giving noise, unless the number of values is a multiple of 4. | From reading only | 24-bit AIFF refused in the API |
 | U11 | Quitting waits for `mod2WavOngoing` to become false, but the thread only clears it if it saw `abortMod2Wav`. If the render finished by itself since the last frame, the program hangs forever. | Verified: 4 of 4 with a one-row song; `test_quit_just_after_a_short_render` | `apiEndRender()` completes the render before upstream's wait |
 | U12 | The MOD2WAV thread does not check that it can reopen the file for the fade-out. If the file was deleted meanwhile, the program crashes. | Verified with ASan by deleting our temporary file during a render with `fade_seconds` | A check in place, inside `#ifdef`: our code cannot guard the thread from outside. The render ends as failed |
+| U13 | `updatePaulaLoops()` counts the new loop from `n_start`, which 9xx has moved, so the loop can point behind the sample. | From reading only | Our edits use `apiFollowLoops()`, which counts from the start of the sample |
 
 ## Build notes
 

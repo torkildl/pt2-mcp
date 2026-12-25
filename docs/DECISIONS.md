@@ -36,10 +36,12 @@ All dated 2026-12-25. New decisions are added at the end; replaced ones are mark
 
 **D17. FLAC import is refused.** Upstream's decoder call can write past its buffers when a frame claims more channels than the header, and past the sample slot for long files. WAV, AIFF and IFF files are checked before upstream's loaders see them.
 
-**D18. Edits only while playback is stopped, for now.** Required by the brief for the first version. The audio lock would allow more, see ROADMAP, Later.
+**D18. Edits only while playback is stopped, for now.** Required by the brief for the first version. Replaced by D22.
 
 **D19. Analysis in Python without NumPy.** The song walk, key and pitch estimates and WAV levels need no more than the standard library and take well under a second for ordinary songs. `analyze_rendered_audio` reads the WAV file in Python, after checking the path against the tracker's permitted directories.
 
 **D20. The MCP server remembers what the agent has seen.** Every write carries the etags of the last read, and anything never read is expected to be empty. The agent does not have to handle etags, and cannot forget them. Only what a tool really shows counts as seen: not data fetched for analysis or checks, not a pattern of which only some rows were read (review finding H1). `undo` and `restore_checkpoint` need that the song overview has been read, except `undo` of the agent's own last edit. Discarding unsaved work is tied to the etag too.
 
 **D21. A small synthesiser for samples (`synthesize_sample`).** Not in the brief, but without it an agent cannot make any sound unless the user supplies files. Waveforms and simple drums only, deterministic.
+
+**D22. Edits while the song plays.** Replaces D18. The replayer reads the patterns row by row in the audio callback, so changes under the audio lock are safe and are heard when the row comes round. Allowed for `apply_edits`, `undo` and checkpoints. Not for sample data, files and new songs: they silence the voices or replace what is being heard, and stopping first is no loss there. While a human records, nothing may be changed. *Alternative:* queue the changes until the pattern starts again; that gives a cleaner moment, but the agent could then not read back what it wrote.

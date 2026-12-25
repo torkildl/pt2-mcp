@@ -395,7 +395,9 @@ def test_mvp_scenario(server, tracker):
 
     # 7-8. play and stop
     assert mcp("play_song")["playing"] is True
-    fails(mcp, "Call stop first", "set_note", pattern=0, row=1, channel=1, note="C-2")
+    fails(mcp, "Call stop first", "save_module", path=str(files / "early.mod"))
+    assert mcp("set_note", pattern=2, row=1, channel=3, effect="C20")["changed"], "patterns can be changed while the song plays"
+    mcp("undo")
     time.sleep(0.8)
     state = mcp("get_playback_state")
     assert state["row"] > 0 and state["speed"] == 5

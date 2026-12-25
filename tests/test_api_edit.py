@@ -119,11 +119,10 @@ def test_dry_run(api):
 
 def test_busy_while_playing(api, tracker):
     api("play", mode="song")
-    for method, params in [("apply_edits", {"ops": [GOOD]}), ("new_song", {}), ("undo", {}), ("save_module", {"path": str(tracker.files / "x.mod")})]:
+    for method, params in [("new_song", {}), ("load_module", {"path": str(tracker.files / "a.mod")}), ("save_module", {"path": str(tracker.files / "x.mod")})]:
         assert fails(api, "BUSY", method, **params).data == {"reason": "playing"}
-    assert fails(api, "BUSY", "apply_edits", ops=[GOOD]).data["reason"] == "playing"
     api("stop")
-    assert api("apply_edits", ops=[GOOD])["changed"]
+    api("save_module", path=str(tracker.files / "x.mod"))
 
 
 def test_random_edits_save_and_reload(api, tracker):

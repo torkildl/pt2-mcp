@@ -42,7 +42,7 @@ An error always means that the song was not changed.
 
 ## When requests are accepted
 
-Reading is always answered, also while a dialog is open. Playback control needs that no dialog, text field, mouse drag, sampling or rendering is in the way. Changing the song or files also needs playback to be stopped.
+Reading is always answered, also while a dialog is open. Playback control needs that no dialog, text field, mouse drag, sampling or rendering is in the way. `apply_edits`, `undo`, `create_checkpoint` and `restore_checkpoint` also need that no human is recording, but the song may play: it goes on, a changed row is heard when it is played next, a changed order list from the next position on, and a changed loop at once. Everything else that changes the song, and everything with files, also needs playback to be stopped.
 
 ## Etags
 

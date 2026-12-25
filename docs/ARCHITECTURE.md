@@ -53,6 +53,8 @@ Two hooks solve this. A poll call inside the `askBox()` loop keeps the API respo
 
 Upstream guards with `if (!audio.locked) lockAudio()`. The callback itself can change that flag (UPSTREAM, U8), so we always lock.
 
+Our longest hold is under 3 ms, for a request of the largest size; the sound buffer lasts 21 ms by default. Notes that sound keep pointers and lengths of their loop, so `apiFollowLoops()` updates them when a loop changes.
+
 Upstream's own pattern edits do not lock. Ours do, since batches are large. Replacing sample data also calls `turnOffVoices()` first, as upstream's loaders do.
 
 ### Playback

@@ -8,11 +8,13 @@
 #include "../pt2_edit.h"
 #include "../pt2_helpers.h"
 #include "../pt2_mouse.h"
+#include "../pt2_paula.h"
 #include "../pt2_replayer.h"
 #include "../pt2_sampler.h"
 #include "../pt2_tables.h"
 #include "../pt2_textout.h"
 #include "../pt2_visuals.h"
+#include "../pt2_visuals_sync.h"
 
 #define MAX_OPS 256
 
@@ -37,6 +39,33 @@ void apiRefreshGui(void)
 void apiMarkModified(void)
 {
 	updateWindowTitle(MOD_IS_MODIFIED);
+}
+
+/* Notes that are sounding go on, with the new loop. Like upstream's updatePaulaLoops(), but for any sample, and
+** counted from the start of the sample: n_start moves with 9xx, so upstream can point behind the sample.
+** The audio must be locked.
+*/
+void apiFollowLoops(const moduleSample_t *old)
+{
+	moduleChannel_t *ch = song->channels;
+	for (int32_t i = 0; i < PAULA_VOICES; i++, ch++)
+	{
+		if (ch->n_start == NULL || ch->n_samplenum >= MOD_SAMPLES)
+			continue;
+
+		const moduleSample_t *s = &song->samples[ch->n_samplenum], *o = &old[ch->n_samplenum];
+		if (s->loopStart == o->loopStart && s->loopLength == o->loopLength)
+			continue;
+
+		ch->n_loopstart = ch->n_wavestart = &song->sampleData[s->offset + s->loopStart];
+		ch->n_replen = (uint16_t)(s->loopLength >> 1);
+
+		const uint32_t voiceAddr = 0xDFF0A0 + (i * 16);
+		paulaWritePtr(voiceAddr + 0, ch->n_loopstart);
+		paulaWriteWord(voiceAddr + 4, ch->n_replen);
+		setVisualsDataPtr(i, ch->n_loopstart);
+		setVisualsLength(i, ch->n_replen);
+	}
 }
 
 cJSON *apiFinishEdit(snapshot_t *before, const touched_t *touched, const char *label)
@@ -392,6 +421,7 @@ cJSON *apiApplyEdits(const cJSON *params, apiError_t *err)
 	if (dryRun)
 		return unchanged();
 
+	memcpy(scratch, song->samples, sizeof (scratch)); // the old settings again
 	const uint64_t oldHash = apiSongHash();
 	snapshot_t *before = apiSnapshotTake();
 	if (before == NULL)
@@ -401,18 +431,10 @@ cJSON *apiApplyEdits(const cJSON *params, apiError_t *err)
 		saveUndo(); // the human's own undo key then takes back our change
 
 	lockAudio();
-	for (int32_t i = 0; i < MOD_SAMPLES; i++)
-	{
-		if (touched.sample[i])
-		{
-			turnOffVoices(); // a note played by hand may still sound with the old loop
-			break;
-		}
-	}
-
 	pass.apply = true;
 	pass.samples = song->samples;
 	runPass(ops, &pass); // cannot fail: the same checks just succeeded
+	apiFollowLoops(scratch);
 	unlockAudio();
 
 	if (apiSongHash() == oldHash)

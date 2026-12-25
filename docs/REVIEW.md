@@ -109,7 +109,7 @@ The code was broken on purpose in 29 places, chosen where the tests looked weak,
 | Tracker side (12) | 4 | 10 |
 | MCP server and analysis (17) | 2 | 17 |
 
-Still not noticed, and **open**:
+Not noticed at the time of the review, but both are since M10 (`test_edits_do_not_break_the_sound`, `test_changed_loop_is_heard_at_once`):
 
 - Changing patterns without the audio lock. It is a race that would show rarely; since edits are refused during playback, little can go wrong today. It must be solved before editing during playback is allowed (S5).
 - Not silencing a note played by hand when the loop of its sample is changed.
@@ -120,7 +120,7 @@ Tests that promised more than they checked: the comparison of durations left out
 
 ## Judged sound
 
-- **Architecture:** no thread of its own, tracker as the only truth, thin Python side, 26 lines in two upstream C files plus the build option; the tracker without them still behaves as upstream. A merge from upstream has not been tried.
+- **Architecture:** no thread of its own, tracker as the only truth, thin Python side, 26 lines in two upstream C files (33 in three since L1) plus the build option; the tracker without them still behaves as upstream. A merge from upstream has not been tried.
 - **C:** requests are checked completely before anything changes; the audio lock covers all changes; no call can open a dialog; paths, symlinks, special files, `..` and dangling links; parsing limits.
 - **Protocol:** three protocol versions, clean stdout, end when the client goes away.
 - **ProTracker semantics:** periods, numbering, order list of 128 slots, `M.K.`/`M!K!`, first bytes of unlooped samples, finetune, decimal `Dxx`, all effects compared with the replayer.

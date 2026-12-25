@@ -67,7 +67,11 @@ snapshot_t *apiSnapshotTake(void)
 void apiSnapshotRestore(const snapshot_t *s)
 {
 	lockAudio();
-	turnOffVoices();
+	if (!editor.songPlaying)
+		turnOffVoices();
+
+	moduleSample_t replaced[MOD_SAMPLES];
+	memcpy(replaced, song->samples, sizeof (replaced));
 
 	song->header = s->header;
 	for (int32_t i = 0; i < MAX_PATTERNS; i++)
@@ -98,6 +102,7 @@ void apiSnapshotRestore(const snapshot_t *s)
 		src += old->length;
 	}
 
+	apiFollowLoops(replaced);
 	unlockAudio();
 
 	for (int32_t i = 0; i < MOD_SAMPLES; i++)

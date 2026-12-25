@@ -128,3 +128,113 @@ def test_setting_the_speed_does_not_hold_the_row(tracker):
         api("set_tempo", speed=6)
         time.sleep(0.02)
     assert api("get_playback_state")["row"] >= 3
+
+
+# ---- editing while the song plays ----
+
+def cells(pattern: int, *rows: list) -> dict:
+    return {"op": "cells", "pattern": pattern, "cells": list(rows)}
+
+
+def recorded(tracker, start: int = 0) -> array.array:
+    """The left channel of what the sound card has received since `start` (a size from bytes_written)."""
+    data = (tracker.cwd / "out.raw").read_bytes()[start:]
+    return array.array("h", data[:len(data) // 4 * 4])[0::2]
+
+
+def bytes_written(tracker) -> int:
+    return (tracker.cwd / "out.raw").stat().st_size // 4 * 4
+
+
+def disk_audio(tracker):
+    return tracker.start_api(variant="release", SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE="out.raw")
+
+
+def test_edits_do_not_break_the_sound(tracker):
+    """One long tone. Each request silences every row and then restores it, 128 times over: a replayer that got in
+    between, without the audio lock, would play a silent row. Any gap or click changes the length of a cycle."""
+    module = square_wave_module()
+    module.patterns = {0: {(row, 0): (PERIODS[24] if row == 0 else 0, 1 if row == 0 else 0, 12, 64) for row in range(64)},
+                       1: {(row, 0): (0, 0, 12, 64) for row in range(64)}}
+    module.order = [0] + [1] * 100
+    (tracker.files / "s.mod").write_bytes(module.to_bytes())
+    api = disk_audio(tracker)
+    api("load_module", path=str(tracker.files / "s.mod"))
+    api("set_tempo", tempo=255, speed=1)  # a row lasts 10 ms
+    api("play", mode="song")
+    time.sleep(0.3)
+    start = bytes_written(tracker)
+    batch = [cells(1, *([row, 1, None, None, None, volume] for row in range(64))) for _ in range(128) for volume in (0, 64)]
+    end = time.monotonic() + 4
+    count = 0
+    while time.monotonic() < end:
+        assert api("apply_edits", ops=batch) == {"changed": False}
+        api("apply_edits", ops=[{"op": "title", "title": str(count)}, {"op": "sample", "sample": 1, "volume": 60 + count % 4}])
+        count += 1
+    api("undo")
+    wave = recorded(tracker, start)
+    assert api("get_playback_state")["playing"] and count > 10 and len(wave) > 48000
+    rising = [i for i, (a, b) in enumerate(pairwise(wave)) if a < 0 <= b]
+    lengths = {b - a for a, b in pairwise(rising)}
+    assert lengths <= {92, 93}, f"cycles of {sorted(lengths)} frames"
+
+
+def test_edits_are_heard_while_playing(tracker):
+    api = disk_audio(tracker)
+    api("load_module", path=song(tracker))
+    api("set_tempo", tempo=255, speed=1)  # a pattern lasts 0.63 seconds
+    api("play", mode="pattern", pattern=0)
+    assert abs(heard(tracker, api)[0] - 518) <= 4
+    api("apply_edits", ops=[cells(0, [0, 1, PERIODS[12], None, None, None])])
+    time.sleep(0.8)
+    assert abs(heard(tracker, api)[0] - 259) <= 4
+    api("undo")
+    time.sleep(0.8)
+    assert abs(heard(tracker, api)[0] - 518) <= 4
+    api("apply_edits", ops=[{"op": "order", "order": [0]}])
+    api("play", mode="song")
+    api("apply_edits", ops=[{"op": "order", "order": [1]}])
+    time.sleep(0.8)
+    assert api("get_playback_state")["pattern"] == 1
+    assert abs(heard(tracker, api)[0] - 259) <= 4
+
+
+def test_changed_loop_is_heard_at_once(tracker):
+    """In a sample that is not the selected one, and for a note that nothing triggers again."""
+    module = square_wave_module()
+    module.samples = [*module.samples, *module.samples]
+    module.patterns = {0: {(0, 0): (PERIODS[24], 2, 0, 0)}, 1: {}}
+    module.order = [0] + [1] * 100
+    (tracker.files / "s.mod").write_bytes(module.to_bytes())
+    api = disk_audio(tracker)
+    api("load_module", path=str(tracker.files / "s.mod"))
+    api("play", mode="song")
+    assert abs(heard(tracker, api)[0] - 518) <= 4
+    api("apply_edits", ops=[{"op": "sample", "sample": 2, "loop_start": 0, "loop_length": 2}])
+    assert heard(tracker, api)[0] == 0
+    api("undo")
+    assert abs(heard(tracker, api)[0] - 518) <= 4
+    api("apply_edits", ops=[{"op": "sample", "sample": 2, "loop_start": 32, "loop_length": 32}])
+    assert abs(heard(tracker, api)[0] - 518) <= 4
+    assert api("get_playback_state")["playing"]
+
+
+def test_any_edit_while_playing(tracker):
+    """Memory errors are found by ASan; the song must go on whatever is changed under it."""
+    api = tracker.start_api()
+    api("load_module", path=song(tracker))
+    checkpoint = api("create_checkpoint", label="start")["id"]
+    api("set_tempo", tempo=255, speed=1)
+    api("play", mode="song", position=3)
+    for i in range(60):
+        api("apply_edits", ops=[{"op": "order", "order": [i % 3] * (1 + i * 7 % 128)},
+                                cells(i % 3, [i, 1 + i % 4, PERIODS[i % 36], 1, [9, 14, 0][i % 3], [255, 0x91, 0][i % 3]]),
+                                {"op": "sample", "sample": 1, "loop_start": 126 - i // 2 * 2, "loop_length": 2}])
+        if i % 5 == 4:
+            api("undo")
+        if i % 20 == 10:
+            api("set_position", position=0)
+            api("restore_checkpoint", id=checkpoint)
+        assert api("get_playback_state")["playing"]
+    api("stop")
+    tracker.assert_healthy()

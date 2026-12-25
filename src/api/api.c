@@ -16,7 +16,8 @@ enum
 {
 	ALWAYS, // answered at any time, also while a dialog is open
 	QUIET, // needs that no dialog, text field, render or sampling is in the way
-	IDLE // as QUIET, and playback must be stopped
+	EDITABLE, // as QUIET, and no human may be recording; the song may play
+	IDLE // as EDITABLE, and playback must be stopped
 };
 
 typedef struct method_t
@@ -42,7 +43,7 @@ static const method_t methods[] =
 	{ "get_pattern", apiGetPattern, ALWAYS },
 	{ "list_samples", apiListSamples, ALWAYS },
 	{ "get_playback_state", apiGetPlaybackState, ALWAYS },
-	{ "apply_edits", apiApplyEdits, IDLE },
+	{ "apply_edits", apiApplyEdits, EDITABLE },
 	{ "new_song", apiNewSong, IDLE },
 	{ "load_module", apiLoadModule, IDLE },
 	{ "check_module", apiCheckModule, ALWAYS },
@@ -56,10 +57,10 @@ static const method_t methods[] =
 	{ "set_position", apiSetPosition, QUIET },
 	{ "set_mutes", apiSetMutes, QUIET },
 	{ "set_tempo", apiSetTempo, QUIET },
-	{ "undo", apiUndo, IDLE },
+	{ "undo", apiUndo, EDITABLE },
 	{ "get_history", apiGetHistory, ALWAYS },
-	{ "create_checkpoint", apiCreateCheckpoint, IDLE },
-	{ "restore_checkpoint", apiRestoreCheckpoint, IDLE },
+	{ "create_checkpoint", apiCreateCheckpoint, EDITABLE },
+	{ "restore_checkpoint", apiRestoreCheckpoint, EDITABLE },
 	{ "delete_checkpoint", apiDeleteCheckpoint, ALWAYS },
 	{ "start_render", apiStartRender, IDLE },
 	{ "get_render_status", apiGetRenderStatus, ALWAYS },
@@ -246,13 +247,10 @@ static bool checkState(int32_t needs, apiError_t *err)
 		return true;
 
 	const char *reason = apiBusyReason();
-	if (reason == NULL && needs == IDLE)
-	{
-		if (editor.currMode == MODE_RECORD)
-			reason = "recording";
-		else if (editor.songPlaying)
-			reason = "playing";
-	}
+	if (reason == NULL && needs >= EDITABLE && editor.currMode == MODE_RECORD)
+		reason = "recording";
+	if (reason == NULL && needs == IDLE && editor.songPlaying)
+		reason = "playing";
 
 	if (reason == NULL)
 		return true;

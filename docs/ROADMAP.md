@@ -78,8 +78,15 @@ In order. A milestone is done when every criterion is covered by a passing test 
 
 The low findings marked open in `docs/REVIEW.md`, in this order: L2, L3.
 
+## [x] M10 Editing while the song plays (branch `edit-while-playing`)
+
+- [x] Notes, order list, title, sample settings, undo and checkpoints while playing; still refused while a human records
+- [x] A steady tone has no gap or click while large edits arrive; removing the audio lock makes that test fail
+- [x] Edits, undo and changed loops are heard in the output
+- [ ] The owner has tried it with sound
+
 ## Later
 
-Editing while the song plays (the audit found the audio lock sufficient; kept off at first as the brief asks), redo, pattern-to-sample, chord maker, change notifications, FLAC import, packaging, macOS and Windows.
+Redo, pattern-to-sample, chord maker, change notifications, FLAC import, packaging, macOS and Windows.
 
 **Needs the owner:** response time with a covered window on the real desktop (D4), a test with Codex (`codex login`), and a listening review.

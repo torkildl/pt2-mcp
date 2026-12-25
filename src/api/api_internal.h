@@ -69,6 +69,7 @@ typedef struct touched_t // what a request is about to change
 	bool pattern[MAX_PATTERNS], sample[MOD_SAMPLES], structure;
 } touched_t;
 
+void apiFollowLoops(const moduleSample_t *old); // notes that sound take over changed loops; audio must be locked
 void apiRefreshGui(void); // redraw everything that shows song content
 void apiMarkModified(void);
 bool apiReadSampleSettings(const cJSON *obj, const char *path, moduleSample_t *s, apiError_t *err); // name, volume, finetune, loop
