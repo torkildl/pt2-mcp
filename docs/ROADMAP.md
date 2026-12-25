@@ -13,7 +13,7 @@ In order. A milestone is done when every criterion is covered by a passing test 
 ## [x] M1 Local tracker API: socket, framing, reading
 
 - [x] cJSON vendored at a recorded version, license added
-- [x] `PT2_MCP_API` option; hooks in `pt2_main.c` and `pt2_askbox.c` are 26 lines
+- [x] `PT2_MCP_API` option; hooks in `pt2_main.c` and `pt2_askbox.c` are 33 lines
 - [x] Without `PT2_MCP=1` no socket is created; built without the option, all baseline tests pass
 - [x] Directory 0700 and socket 0600; socket removed on normal exit; stale one replaced, live one not
 - [x] Wrong version, unknown method, bad JSON, oversized line, deep nesting, half a line and a fifth connection behave as specified
@@ -76,7 +76,7 @@ In order. A milestone is done when every criterion is covered by a passing test 
 
 ## Next: open findings from the review
 
-The low findings marked open in `docs/REVIEW.md`, in this order: L1 (crash if the temporary file disappears), L2, L3.
+The low findings marked open in `docs/REVIEW.md`, in this order: L2, L3.
 
 ## Later
 

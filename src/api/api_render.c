@@ -226,7 +226,7 @@ static void finishRender(void)
 		if (!gotHeader || bytes != (int64_t)dataBytes + WAV_HEADER_BYTES)
 		{
 			render.state = "failed";
-			strcpy(render.message, "the file could not be written completely (is the disk full?)");
+			strcpy(render.message, "the file could not be written completely (is the disk full, or was it deleted?)");
 		}
 		else if (!apiPublishFile(render.tmpPath, render.path, render.overwrite, &err))
 		{

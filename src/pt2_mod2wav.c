@@ -294,6 +294,10 @@ static int32_t mod2WavThreadFunc(void *ptr)
 			numFadeOutSamples = sampleCounter;
 
 		f = fopen(lastFilename, "r+b");
+#ifdef PT2_MCP_API
+		if (f == NULL) // deleted since it was written
+			goto done;
+#endif
 
 		const double dFadeOutDelta = 1.0 / numFadeOutSamples;
 		double dFadeOutVal = 1.0;
@@ -326,6 +330,9 @@ static int32_t mod2WavThreadFunc(void *ptr)
 		fclose(f);
 	}
 
+#ifdef PT2_MCP_API
+done:
+#endif
 	ui.mod2WavFinished = true;
 	ui.updateMod2WavDialog = true;
 

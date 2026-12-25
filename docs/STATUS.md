@@ -4,11 +4,11 @@ Updated 2026-12-25.
 
 **Current milestone:** M0 to M9 in `docs/ROADMAP.md` are complete. The independent review (`docs/REVIEW.md`) gives the verdict **working MVP**, not yet ready for public release. What is left mostly needs the owner, see below.
 
-**Implemented:** the tracker's JSON API (`src/api/`, 29 methods), the MCP server (`python/`, 45 tools), undo and checkpoints, conflict detection, WAV rendering, analysis, start script, example tune, user guide. Upstream C files have 26 added lines, all switched off without `PT2_MCP_API`.
+**Implemented:** the tracker's JSON API (`src/api/`, 29 methods), the MCP server (`python/`, 45 tools), undo and checkpoints, conflict detection, WAV rendering, analysis, start script, example tune, user guide. Upstream C files have 33 added lines, all switched off without `PT2_MCP_API`.
 
 **Verified** (Ubuntu 26.04.1, GCC 15.2, SDL 2.32.10, Python 3.14):
 
-- `scripts/test.sh`: 232 passed, 2 expected failures (upstream defects U1 and U2), about 25 s. Also from a fresh clone.
+- `scripts/test.sh`: 234 passed, 2 expected failures (upstream defects U1 and U2), about 25 s. Also from a fresh clone.
 - The complete MVP scenario through MCP against the real tracker, with key presses for the human part, on a virtual display.
 - Claude Code 2.1.358, twice, on a tracker without a real screen: composed, arranged, played, validated and saved a tune; and loaded, analysed, extended, rendered and saved the example while another client changed the same pattern. It noticed, read again and kept the other change.
 - On the owner's desktop with real sound (2026-12-25): Claude Code composed, saved, rendered and played a 46-second tune with synthesized samples. The owner heard it and nothing sounded off. This was before the fixes of the review. After them the owner reported no problems in use (2026-12-25), without saying which of the checks by hand in `docs/REVIEW.md` were done. The automated tests still only read what would go to the sound card.
@@ -24,11 +24,11 @@ Updated 2026-12-25.
 - Rendering with a full disk, and file systems without hard links: handled in the code, not tested.
 - VBlank timing: song durations in `analyze_song` assume CIA timing, the default.
 
-**Known defects:** the low findings marked open in `docs/REVIEW.md` (L1 to L3, L12 to L14). Upstream defects and how we cope with them are in `docs/UPSTREAM.md`.
+**Known defects:** the low findings marked open in `docs/REVIEW.md` (L2, L3, L12 to L14). Upstream defects and how we cope with them are in `docs/UPSTREAM.md`.
 
 **Limits by choice:** no changes while the song plays (D18), no FLAC import (D17), Linux only.
 
-**Next task:** a trial by the owner (below), then whatever it shows. If there is nothing: L1 in `docs/REVIEW.md` (check the result of `fopen()` before the fade-out in `src/pt2_mod2wav.c`, inside `#ifdef`; the test deletes the temporary file during a render with `fade_seconds`). After that the first item under "Later" in the roadmap: editing while the song plays. Begin by reading D18 and "Audio lock" in `docs/ARCHITECTURE.md`; the change is to let `apply_edits` through in `src/api/api.c` when playing, with tests that listen to the output.
+**Next task:** a trial by the owner (below), then whatever it shows. If there is nothing: the first item under "Later" in the roadmap: editing while the song plays. Begin by reading D18 and "Audio lock" in `docs/ARCHITECTURE.md`; the change is to let `apply_edits` through in `src/api/api.c` when playing, with tests that listen to the output.
 
 **Needs the owner:**
 

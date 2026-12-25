@@ -210,3 +210,22 @@ def test_quit_just_after_a_short_render(tracker, delay):
     tracker.proc.send_signal(signal.SIGINT)
     assert tracker.proc.wait(timeout=5) == 0
     assert set(os.listdir(tracker.files)) <= {"in.mod", "x.wav"}
+
+
+@pytest.mark.parametrize("fade", [0, 3])
+def test_file_deleted_during_a_render(tracker, fade):
+    """Upstream defect U12: with a fade-out, the thread used a file that it had failed to open."""
+    api = tracker.start_api()
+    load(tracker, api, {0: {(0, 0): NOTE, (0, 1): (0, 0, 15, 31)}}, [0] * 12)
+    api("start_render", path=str(tracker.files / "x.wav"), fade_seconds=fade)
+    for path in tracker.files.glob(".pt2-mcp-*"):
+        path.unlink()
+        break
+    else:
+        raise AssertionError("the render was over too soon for this test")
+    status = wait(api)
+    assert status["state"] == "failed" and "deleted" in status["message"]
+    assert api("get_playback_state")["busy"] is None and os.listdir(tracker.files) == ["in.mod"]
+    api("start_render", path=str(tracker.files / "y.wav"), fade_seconds=fade)
+    assert wait(api)["state"] == "done"
+    tracker.assert_healthy()

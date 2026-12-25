@@ -75,7 +75,7 @@ None found.
 
 | # | Issue | State |
 |---|---|---|
-| L1 | A render with fade-out crashes if its temporary file is deleted meanwhile (`pt2_mod2wav.c`, U12). Reproduced | **Open.** Needs a check inside an upstream file |
+| L1 | A render with fade-out crashes if its temporary file is deleted meanwhile (`pt2_mod2wav.c`, U12). Reproduced | Fixed later (2026-12-25) with a check inside the upstream file, `test_file_deleted_during_a_render` |
 | L2 | A song with `EFx` changes its samples while it plays. That counts as a change by someone else and blocks `undo` | **Open**, documented. Restoring the samples after playing would change how the tracker behaves: the owner's decision |
 | L3 | Four clients that stay connected without doing anything lock out a fifth (`api_socket.c`) | **Open.** Our server connects for each call, so it is not affected |
 | L4 | `overwrite` replaced write-protected files and reset permissions | Fixed, `test_overwriting_respects_permissions`. Hard links are still separated |
