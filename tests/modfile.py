@@ -33,7 +33,7 @@ class Module:
         for s in samples:
             out += s.name.encode("ascii").ljust(22, b"\0")
             out += struct.pack(">HBBHH", len(s.data) // 2, s.finetune, s.volume, s.loop_start // 2, s.loop_length // 2)
-        out += bytes([len(self.order), 127]) + bytes(self.order).ljust(128, b"\0") + b"M.K."
+        out += bytes([len(self.order), 127]) + bytes(self.order).ljust(128, b"\0") + (b"M.K." if max(self.order) < 64 else b"M!K!")
         for number in range(max(self.order) + 1):
             cells = self.patterns.get(number, {})
             for row in range(64):
@@ -43,6 +43,38 @@ class Module:
         for s in samples:
             out += s.data
         return bytes(out)
+
+
+def parse(data: bytes) -> Module:
+    """Strict reader for clean ProTracker files: every byte must be accounted for."""
+    module = Module(name=data[:20].rstrip(b"\0").decode("ascii"))
+    headers = []
+    for i in range(31):
+        text, words, finetune, volume, start, length = struct.unpack(">22sHBBHH", data[20 + 30 * i:50 + 30 * i])
+        assert finetune < 16 and volume <= 64 and length >= 1
+        assert (start, length) == (0, 1) or start + length <= words, f"loop of sample {i + 1} is outside the sample"
+        headers.append((text.rstrip(b"\0").decode("ascii"), words * 2, finetune, volume, start * 2, length * 2))
+    length, table = data[950], data[952:1080]
+    assert 1 <= length <= 128
+    count = max(table) + 1
+    assert count <= 100 and data[1080:1084] == (b"M.K." if count <= 64 else b"M!K!")
+    module.order = list(table[:length])
+    at = 1084
+    for number in range(count):
+        cells = {}
+        for index in range(256):
+            a, b, c, d = data[at:at + 4]
+            cell = ((a & 15) << 8 | b, a & 0xF0 | c >> 4, c & 15, d)
+            if any(cell):
+                cells[index // 4, index % 4] = cell
+            at += 4
+        if cells:
+            module.patterns[number] = cells
+    for text, size, finetune, volume, start, loop in headers:
+        module.samples.append(Sample(text, data[at:at + size], finetune, volume, start, loop))
+        at += size
+    assert at == len(data), "wrong file size"
+    return module
 
 
 def square_wave_module() -> Module:

@@ -1,4 +1,4 @@
-"""Real key presses on an X display through the XTEST extension: stands in for the human in tests."""
+"""Real key presses and mouse clicks on an X display through the XTEST extension: stands in for the human in tests."""
 import ctypes
 import ctypes.util
 import time
@@ -28,6 +28,7 @@ class Keyboard:
                 if self.x11.XFetchName(self.display, window, ctypes.byref(name)) and needle.encode() in (name.value or b""):
                     self.x11.XSetInputFocus(self.display, window, 1, ctypes.c_ulong(0))
                     self.x11.XSync(self.display, 0)
+                    self.window = window
                     time.sleep(0.2)
                     return
             time.sleep(0.1)
@@ -40,9 +41,25 @@ class Keyboard:
                      for part in name.split("+")]
             for code in codes:
                 self.xtst.XTestFakeKeyEvent(self.display, code, 1, ctypes.c_ulong(0))
-            self.x11.XFlush(self.display)
-            time.sleep(hold)
+                self.x11.XFlush(self.display)
+                time.sleep(hold)  # the tracker reads modifier keys once per frame
             for code in reversed(codes):
                 self.xtst.XTestFakeKeyEvent(self.display, code, 0, ctypes.c_ulong(0))
             self.x11.XFlush(self.display)
             time.sleep(0.05)
+
+    def click_in_tracker(self, x: int, y: int) -> None:
+        """Click at a point given in the tracker's own 320 x 255 coordinates."""
+        root, child = ctypes.c_ulong(), ctypes.c_ulong()
+        left, top, width, height, border, depth = (ctypes.c_int(), ctypes.c_int(), ctypes.c_uint(), ctypes.c_uint(),
+                                                   ctypes.c_uint(), ctypes.c_uint())
+        self.x11.XGetGeometry(self.display, self.window, *map(ctypes.byref, (root, left, top, width, height, border, depth)))
+        self.x11.XTranslateCoordinates(self.display, self.window, root, 0, 0, *map(ctypes.byref, (left, top, child)))
+        self.xtst.XTestFakeMotionEvent(self.display, -1, left.value + (2 * x + 1) * width.value // 640,
+                                       top.value + (2 * y + 1) * height.value // 510, ctypes.c_ulong(0))
+        self.x11.XFlush(self.display)
+        time.sleep(0.15)
+        for down in (1, 0):
+            self.xtst.XTestFakeButtonEvent(self.display, 1, down, ctypes.c_ulong(0))
+            self.x11.XFlush(self.display)
+            time.sleep(0.1)

@@ -30,14 +30,14 @@ def test_handshake_era(version):
         {"id": 0, "method": "initialize", "params": {"protocolVersion": version, "capabilities": {},
                                                       "clientInfo": {"name": "test", "version": "0"}}},
         {"method": "notifications/initialized"},
-        {"id": 1, "method": "tools/call", "params": {"name": "server_info", "arguments": {}}})
+        {"id": 1, "method": "tools/call", "params": {"name": "get_effect_reference", "arguments": {"effect": "C40"}}})
     assert init["result"]["protocolVersion"] == version
-    assert call["result"]["structuredContent"]["version"]
+    assert call["result"]["structuredContent"]["effects"][0]["effect"] == "Cxx"
 
 
 def test_stateless_era():
     discover, call = exchange(
         {"id": 0, "method": "server/discover", "params": {"_meta": META}},
-        {"id": 1, "method": "tools/call", "params": {"name": "server_info", "arguments": {}, "_meta": META}})
+        {"id": 1, "method": "tools/call", "params": {"name": "get_effect_reference", "arguments": {"effect": "C40"}, "_meta": META}})
     assert "2026-07-28" in discover["result"]["supportedVersions"]
-    assert call["result"]["structuredContent"]["version"]
+    assert call["result"]["structuredContent"]["effects"][0]["effect"] == "Cxx"

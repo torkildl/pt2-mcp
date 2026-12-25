@@ -1,0 +1,262 @@
+"""M2-M6: the MCP server against the real tracker, over stdio. The acceptance test of the MVP is at the end."""
+import json
+import os
+import signal
+import struct
+import time
+
+import pytest
+from mcpclient import Mcp, ToolFailed
+from modfile import PERIODS, parse
+from soundfile import iff, signed8, sine, wav
+
+
+@pytest.fixture
+def server(tracker):
+    clients = []
+
+    def start(**env) -> Mcp:
+        clients.append(Mcp(tracker.environment(**env)))
+        return clients[-1]
+
+    yield start
+    for client in clients:
+        client.close()
+
+
+def fails(mcp, expected: str, tool: str, /, **arguments) -> str:
+    with pytest.raises(ToolFailed) as error:
+        mcp(tool, **arguments)
+    assert expected in str(error.value), error.value
+    return str(error.value)
+
+
+def test_tools_are_described(server):
+    mcp = server()
+    assert "Numbers:" in mcp.init["instructions"]
+    tools = {tool["name"]: tool for tool in mcp.request("tools/list")["tools"]}
+    wanted = """get_song_structure get_pattern list_samples get_playback_state new_song set_note set_notes set_pattern clear_pattern copy_pattern
+        set_order_list set_song_title load_module save_module validate_module get_sample_info import_sample export_sample set_sample_name
+        set_sample_volume set_sample_finetune set_sample_loop play_song play_pattern stop set_playback_position mute_channel solo_channel
+        set_playback_tempo undo create_checkpoint list_checkpoints restore_checkpoint"""
+    assert set(wanted.split()) <= set(tools)
+    for name, tool in tools.items():
+        assert len(tool["description"]) > 10, name
+        assert "annotations" in tool
+    assert tools["set_note"]["inputSchema"]["properties"]["row"]["maximum"] == 63
+    assert tools["get_pattern"]["annotations"]["readOnlyHint"] is True
+
+
+def test_no_tracker_restart_and_several_trackers(server, tracker):
+    mcp = server()
+    assert "PT2_MCP=1" in fails(mcp, "No running tracker found", "get_song_structure")
+    tracker.start_api()
+    assert mcp("get_song_structure")["order"] == [0]
+    mcp("set_song_title", title="first")
+    tracker.proc.kill()
+    tracker.proc.wait()
+    fails(mcp, "No running tracker found", "get_song_structure")
+    tracker.start_api()
+    assert mcp("get_song_structure")["title"] == ""
+    mcp("set_song_title", title="second")
+    tracker.start_api()
+    fails(mcp, "Several trackers", "get_song_structure")
+    only = server(PT2_MCP_SOCKET=str(tracker.socket_path))
+    assert only("get_song_structure")["title"] == ""
+
+
+def test_frozen_tracker_times_out(server, tracker):
+    mcp = server()
+    tracker.start_api()
+    tracker.proc.send_signal(signal.SIGSTOP)
+    started = time.monotonic()
+    fails(mcp, "did not answer in time", "get_song_structure")
+    assert time.monotonic() - started < 15
+    tracker.proc.send_signal(signal.SIGCONT)
+    assert mcp("get_song_structure")["length"] == 1
+
+
+def test_invalid_arguments(server, tracker):
+    tracker.start_api()
+    mcp = server()
+    fails(mcp, "row", "set_note", pattern=0, row=64, channel=1, note="C-2")
+    fails(mcp, "channel", "set_note", pattern=0, row=0, channel=0, note="C-2")
+    fails(mcp, "H-2", "set_note", pattern=0, row=0, channel=1, note="H-2")
+    fails(mcp, "not both", "set_note", pattern=0, row=0, channel=1, note="C-2", period=428)
+    fails(mcp, "nothing to change", "set_note", pattern=0, row=0, channel=1)
+    fails(mcp, "36 standard periods", "set_note", pattern=0, row=0, channel=1, period=427)
+    fails(mcp, "twice", "set_notes", cells=[{"pattern": 0, "row": 0, "channel": 1, "note": "C-2"}] * 2)
+    fails(mcp, "extra", "set_notes", cells=[{"pattern": 0, "row": 0, "channel": 1, "note": "C-2", "volume": 5}])
+    fails(mcp, "row 3, channel 2", "set_pattern", pattern=0, text="03 | --- 00 000 | X-1 00 000 | --- 00 000 | --- 00 000")
+    fails(mcp, "title", "set_song_title", title="x" * 21)
+    fails(mcp, "ASCII", "set_song_title", title="blåbær")
+    fails(mcp, "Permitted:", "save_module", path="/etc/x.mod")
+    fails(mcp, "past the end", "set_sample_loop", sample=1, start=0, length=100)
+    assert mcp("get_song_structure")["patterns_with_content"] == [] and mcp("get_song_structure")["unsaved_changes"] is False
+
+
+def test_editing_details(server, tracker):
+    api = tracker.start_api()
+    mcp = server()
+    mcp("set_note", pattern=0, row=0, channel=1, note="C-2", sample=1, effect="C40")
+    mcp("set_note", pattern=0, row=0, channel=1, effect="000")
+    assert mcp("get_pattern", patterns=[0])["patterns"][0]["text"] == "00 | C-2 01 000 | --- 00 000 | --- 00 000 | --- 00 000"
+    mcp("set_note", pattern=0, row=0, channel=1, note="---", sample=0)
+    assert mcp("get_pattern", patterns=[0])["patterns"][0]["text"] == ""
+    result = mcp("set_note", pattern=1, row=0, channel=4, period=113, effect="D64")
+    assert result["patterns_not_in_order_list"] == [1] and "decimal" in result["warnings"][0]
+    report = mcp("validate_module")
+    assert report["valid"] is False and "would not be saved" in report["problems"][0]
+    mcp("copy_pattern", from_pattern=1, to_pattern=2)
+    mcp("set_order_list", order=[0, 1, 2])
+    mcp("clear_pattern", pattern=1)
+    assert [p["text"] != "" for p in mcp("get_pattern", patterns=[1, 2])["patterns"]] == [False, True]
+    assert mcp("undo")["undone"] == "clear_pattern"
+    assert api("get_pattern", patterns=[1])["patterns"][0]["cells"][3] == [113, 0, 13, 0x64]
+
+
+def test_changes_by_others_are_noticed(server, tracker):
+    """Another client stands in for the human here; test_api_edit.py does the same with real key presses."""
+    human = tracker.start_api()
+    mcp = server()
+
+    def human_writes(pattern: int, row: int) -> None:
+        human("apply_edits", ops=[{"op": "cells", "pattern": pattern, "cells": [[row, 4, 428, 9, 0, 0]]}])
+
+    mcp("set_note", pattern=0, row=0, channel=1, note="C-2")
+    mcp("set_note", pattern=0, row=1, channel=1, note="D-2")  # our own changes are no conflict
+    human_writes(0, 5)
+    fails(mcp, "pattern 0", "set_pattern", pattern=0, text="")
+    mcp("get_song_structure")
+    fails(mcp, "pattern 0", "clear_pattern", pattern=0)  # the overview does not count as having read the pattern
+    assert "05 |" in mcp("get_pattern", patterns=[0])["patterns"][0]["text"]
+    mcp("clear_pattern", pattern=0)
+
+    human_writes(7, 0)
+    fails(mcp, "pattern 7", "copy_pattern", from_pattern=0, to_pattern=7)  # never read, not empty
+    mark = mcp("create_checkpoint", label="mark")["id"]
+    fails(mcp, "Nothing was done", "restore_checkpoint", id=mark)  # pattern 7 was changed behind our back
+    fails(mcp, "Nothing was done", "undo")
+    mcp("get_song_structure")
+    human("apply_edits", ops=[{"op": "title", "title": "mine"}, {"op": "sample", "sample": 2, "name": "mine"}])
+    fails(mcp, "structure", "set_order_list", order=[0, 7])
+    fails(mcp, "sample 2", "synthesize_sample", sample=2, kind="sine")
+    fails(mcp, "sample 2", "set_sample_volume", sample=2, volume=1)
+    mcp("list_samples")
+    assert mcp("set_sample_volume", sample=2, volume=1)["volume"] == 1
+    fails(mcp, "Nothing was done", "restore_checkpoint", id=mark)
+    mcp("get_song_structure")
+    assert mcp("restore_checkpoint", id=mark)["title"] == ""
+
+
+def test_two_agents(server, tracker):
+    tracker.start_api()
+    first, second = server(), server()
+    first("set_note", pattern=0, row=0, channel=1, note="C-2")
+    fails(second, "pattern 0", "set_note", pattern=0, row=0, channel=1, note="D-2")
+    second("get_pattern", patterns=[0])
+    second("set_note", pattern=0, row=1, channel=1, note="D-2")
+    fails(first, "pattern 0", "set_note", pattern=0, row=2, channel=1, note="E-2")
+    first("get_pattern", patterns=[0])
+    first("set_note", pattern=0, row=2, channel=1, note="E-2")
+    assert first("get_pattern", patterns=[0])["patterns"][0]["text"].count("\n") == 2
+
+
+# --- the definition of a working MVP ---
+
+
+def pattern(rows: dict[int, list[str]]) -> str:
+    return "\n".join(f"{row:02d} | " + " | ".join(cells) for row, cells in rows.items())
+
+
+REST = "--- 00 000"
+
+
+def test_mvp_scenario(server, tracker):
+    """The twelve steps of the owner's definition, all through MCP, with a window and a keyboard for the human part."""
+    files = tracker.files
+    (files / "bass.wav").write_bytes(wav(bytes(b ^ 0x80 for b in signed8(sine(8000, 64))), loop=(0, 6400)))
+    (files / "lead.wav").write_bytes(wav(struct.pack("<20000h", *(round(v * 20000) for v in sine(20000, 85))), rate=44100, bits=16))
+    (files / "hit.iff").write_bytes(iff(signed8([v * (1 - i / 3000) for i, v in enumerate(sine(3000, 30))])))
+    api = tracker.start_gui()  # api is only used to check, never to change
+    mcp = server()
+
+    # 1-2. connect and inspect; the human has already entered something
+    tracker.keys.press("space", "q", "space")
+    assert mcp("get_tracker_status")["tracker"]["tracker"] == "1.95"
+    before = mcp("get_song_structure")
+    assert before["unsaved_changes"] and before["patterns_with_content"] == [0]
+
+    # 3. a new song without losing the human's work
+    fails(mcp, "save_module", "new_song")
+    mcp("save_module", path=str(files / "human.mod"))
+    assert mcp("new_song")["patterns_with_content"] == []
+
+    # 4. three samples
+    assert mcp("import_sample", sample=1, path=str(files / "bass.wav"))["looped"] is True
+    lead = mcp("import_sample", sample=2, path=str(files / "lead.wav"))
+    assert (lead["length"], lead["sample_rate"]) == (10000, 22050) and lead["original_pitch_note"]
+    mcp("import_sample", sample=3, path=str(files / "hit.iff"))
+    mcp("set_sample_name", sample=3, name="hit")
+    mcp("set_sample_volume", sample=2, volume=48)
+    mcp("set_sample_finetune", sample=2, finetune=-1)
+
+    # 5. several patterns with batch editing
+    verse = pattern({row: [f"C-{1 + row // 32} 01 000", "G-2 02 C30" if row % 16 == 0 else REST, "C-2 03 000" if row % 8 == 4 else REST, REST]
+                     for row in range(0, 64, 4)})
+    assert mcp("set_pattern", pattern=0, text=verse)["changed"]
+    mcp("copy_pattern", from_pattern=0, to_pattern=1)
+    mcp("set_notes", cells=[{"pattern": p, "row": r, "channel": 4, "note": "E-3", "sample": 2, "effect": "A04"} for p in (1, 2) for r in range(0, 64, 8)])
+    mcp("set_notes", cells=[{"pattern": 0, "row": 0, "channel": 4, "effect": "F05"}])
+
+    # 6. arrangement
+    mcp("set_song_title", title="mvp")
+    order = [0, 1, 0, 2]
+    mcp("set_order_list", order=order)
+    assert mcp("validate_module")["valid"] is True
+
+    # 7-8. play and stop
+    assert mcp("play_song")["playing"] is True
+    fails(mcp, "Call stop first", "set_note", pattern=0, row=1, channel=1, note="C-2")
+    time.sleep(0.8)
+    state = mcp("get_playback_state")
+    assert state["row"] > 0 and state["speed"] == 5
+    assert mcp("stop")["playing"] is False
+
+    # 9. read back
+    assert mcp("get_pattern", patterns=[0])["patterns"][0]["text"].splitlines()[1:] == verse.splitlines()[1:]
+
+    # 10. save, checked by the independent parser
+    path = files / "mvp.mod"
+    mcp("save_module", path=str(path))
+    fails(mcp, "exists already", "save_module", path=str(path))
+    module = parse(path.read_bytes())
+    assert (module.name, module.order, sorted(module.patterns)) == ("mvp", order, [0, 1, 2])
+    assert module.patterns[0][0, 0] == (PERIODS[0], 1, 0, 0) and module.patterns[0][0, 3] == (0, 0, 15, 5)
+    assert module.patterns[2][8, 3] == (PERIODS[28], 2, 10, 4)
+    assert [(s.name, len(s.data), s.volume, s.finetune) for s in module.samples[:3]] == [("bass", 8000, 64, 0), ("lead", 10000, 48, 15), ("hit", 3000, 64, 0)]
+    assert (module.samples[0].loop_start, module.samples[0].loop_length) == (0, 6400)
+
+    # 11. reload and compare
+    saved = api("get_song_info"), api("list_samples"), api("get_pattern", patterns=[0, 1, 2])
+    mcp("new_song")
+    assert mcp("load_module", path=str(path))["title"] == "mvp"
+    assert (api("get_song_info"), api("list_samples"), api("get_pattern", patterns=[0, 1, 2])) == saved
+
+    # 12. the human goes on in the window
+    tracker.keys.press("space", "Down", "w", "space")
+    assert mcp("get_song_structure")["unsaved_changes"] is True
+    assert mcp("get_pattern", patterns=[0])["patterns"][0]["text"] != verse
+    assert parse((files / "human.mod").read_bytes()).patterns
+    tracker.assert_healthy()
+
+
+def test_nothing_but_protocol_on_stdout(tracker, tmp_path):
+    log = (tmp_path / "stderr").open("w+")
+    mcp = Mcp(tracker.environment(), stderr=log)
+    with pytest.raises(ToolFailed):
+        mcp("get_song_structure")
+    mcp.close()
+    log.close()
+    assert json.loads(json.dumps(mcp.init))["serverInfo"]["name"] == "pt2-mcp"
+    assert os.path.exists(tmp_path / "stderr")
