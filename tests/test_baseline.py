@@ -1,6 +1,5 @@
 """Characterises tracker behaviour that must survive our changes. No MCP code involved."""
 import array
-import os
 import shutil
 import signal
 import subprocess
@@ -8,17 +7,11 @@ import time
 from itertools import pairwise
 
 import pytest
-from conftest import ROOT
+from conftest import assert_clean
 from modfile import square_wave_module
 
-SANITIZER_MARKS = (b"ERROR: AddressSanitizer", b"runtime error:")
 
-
-def assert_clean(output: bytes) -> None:
-    assert not any(mark in output for mark in SANITIZER_MARKS), output.decode(errors="replace")[:4000]
-
-
-@pytest.mark.parametrize("variant", ["release", "asan"])
+@pytest.mark.parametrize("variant", ["release", "asan", "plain"])
 def test_sigint_exits_cleanly(tracker, variant):
     (tracker.cwd / "tone.mod").write_bytes(square_wave_module().to_bytes())
     proc = tracker.start("tone.mod", variant=variant)
@@ -30,10 +23,11 @@ def test_sigint_exits_cleanly(tracker, variant):
     assert_clean(output)
 
 
-def test_plays_expected_pitch(tracker):
+@pytest.mark.parametrize("variant", ["release", "plain"])
+def test_plays_expected_pitch(tracker, variant):
     """C-3 on a 32-byte cycle must come out at 3546895/214/32 = 518 Hz from the real audio callback."""
     (tracker.cwd / "tone.mod").write_bytes(square_wave_module().to_bytes())
-    tracker.start("tone.mod", variant="release", SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE="out.raw")
+    tracker.start("tone.mod", variant=variant, SDL_AUDIODRIVER="disk", SDL_DISKAUDIOFILE="out.raw")
     raw = tracker.cwd / "out.raw"
     deadline = time.monotonic() + 15
     while not raw.exists() or raw.stat().st_size < 48000 * 4 * 2:
@@ -45,15 +39,9 @@ def test_plays_expected_pitch(tracker):
 
 
 def test_gui_renders_under_xvfb(tracker):
-    xvfb = shutil.which("Xvfb") or str(ROOT / ".deps/prefix/usr/bin/Xvfb")
-    if not os.path.exists(xvfb) or not shutil.which("import"):
-        pytest.skip("needs Xvfb (scripts/bootstrap-deps.sh) and ImageMagick's import")
-    read_fd, write_fd = os.pipe()
-    tracker.spawn([xvfb, "-displayfd", str(write_fd), "-screen", "0", "1024x800x24"], pass_fds=[write_fd],
-                  stderr=subprocess.DEVNULL)
-    os.close(write_fd)
-    with os.fdopen(read_fd) as pipe:
-        display = ":" + pipe.readline().strip()
+    if not shutil.which("import"):
+        pytest.skip("needs ImageMagick's import")
+    display = tracker.start_display()
     tracker.start(variant="release", SDL_VIDEODRIVER="x11", DISPLAY=display)
     deadline = time.monotonic() + 15
     while True:

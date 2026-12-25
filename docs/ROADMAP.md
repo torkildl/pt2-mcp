@@ -10,66 +10,67 @@ In order. A milestone is done when every criterion is covered by a passing test 
 - [x] MCP SDK checked in both protocol eras
 - [x] Build and test scripts, CI definition
 
-## [ ] M1 Connection: socket, framing, `hello`
+## [x] M1 Local tracker API: socket, framing, reading
 
-- [ ] cJSON vendored at a recorded version, license added
-- [ ] `PT2_MCP_API` option; hooks in `pt2_main.c` and `pt2_askbox.c` total at most 25 lines
-- [ ] Without `PT2_MCP=1` no socket is created; built without the option, all baseline tests pass
-- [ ] Directory 0700 and socket 0600; socket removed on normal exit; stale one replaced, live one not
-- [ ] `hello` works; wrong version, unknown method, bad JSON, oversized line, deep nesting, half a line and a fifth connection each behave as specified
-- [ ] 10 000 random or mutated lines under ASan/UBSan: no report, `hello` still works
-- [ ] `hello` is answered while a dialog is open
-- [ ] Round-trip time measured on dummy, Xvfb and, with the owner's help, a covered window on the real desktop; recorded in ARCHITECTURE and D4
+- [x] cJSON vendored at a recorded version, license added
+- [x] `PT2_MCP_API` option; hooks in `pt2_main.c` and `pt2_askbox.c` are 22 lines
+- [x] Without `PT2_MCP=1` no socket is created; built without the option, all baseline tests pass
+- [x] Directory 0700 and socket 0600; socket removed on normal exit; stale one replaced, live one not
+- [x] Wrong version, unknown method, bad JSON, oversized line, deep nesting, half a line and a fifth connection behave as specified
+- [x] 10 000 random or mutated lines under ASan/UBSan: no report, each answered
+- [x] Requests are answered while a dialog is open
+- [x] A generated module with known content reads back exactly, including non-standard periods and 100 patterns
+- [x] Position and pattern agree during playback; reading changes nothing
 
-## [ ] M2 Reading: `session.state`, `song.get`, `pattern.get`
+## [ ] M2 MCP server
 
-- [ ] A generated module with known content reads back exactly, including non-standard periods and `M!K!` files with 100 patterns
-- [ ] Etags change if and only if content changes
-- [ ] Position and row are consistent with each other during playback (1000 reads)
-- [ ] Reading leaves the modified flag unchanged
-
-## [ ] M3 First usable version: Python client, reading and playback tools
-
-- [ ] `client.py` finds one tracker; gives clear errors for none, several, and a lost connection
+- [ ] Finds one tracker; clear errors for none, several, and a lost connection; works again after a tracker restart
+- [ ] Typed schemas, validated arguments, structured results, logging to stderr only
+- [ ] Discovery and reading tested with an MCP client over stdio, and with Claude Code
+- [ ] Setup instructions for Claude Code and Codex
 - [ ] Notation round trip for all 36 notes and all field values
-- [ ] `transport.*` works, including `BUSY` while recording
-- [ ] An MCP client can describe a loaded song and play it, tested end to end over stdio
-- [ ] Checked by hand in Claude Code, and in Codex once it is logged in
-- [ ] **Owner review:** is this pleasant to use?
 
-## [ ] M4 Editing: `song.apply`, undo, `edit_song`
+## [ ] M3 Pattern and song editing
 
-- [ ] Any invalid operation in a batch leaves the song byte-identical
-- [ ] Edits during playback under ASan for 30 s without reports; the changed notes are heard (disk audio)
-- [ ] Undo and redo restore exactly; undo after a human change to the same cells gives `CONFLICT`
+- [ ] `new_song`, `set_note`, `set_notes`, `set_pattern`, `clear_pattern`, `copy_pattern`, `get_song_structure`, `set_order_list`, `set_song_title`, `load_module`, `save_module`, `validate_module`
+- [ ] Any invalid operation in a batch leaves the song unchanged
+- [ ] `BUSY` while playing, recording, in a dialog or a text field
 - [ ] Editing the visible pattern redraws it, marks the song unsaved, and the human's undo key reverses it
-- [ ] `BUSY` with an open text field; agents are warned about patterns that would not be saved
+- [ ] Saved files pass an independent parser; unsaved work and existing files are protected
+- [ ] Truncated and mutated modules under ASan: refused, or loaded without reports
+- [ ] Create, fill, arrange, save and reload a song through MCP without loss
 
-## [ ] M5 Module files
+## [ ] M4 Samples
 
-- [ ] Saved files pass the independent parser; interrupted or failed saves leave the old file intact
-- [ ] No overwrite or discard without the flag; the backup reloads to identical content
-- [ ] Path tests: `..`, symlinks out, relative paths, missing roots
-- [ ] Truncated and mutated modules under ASan: refused, no reports
+- [ ] Import WAV, AIFF, IFF and raw without any dialog; mutated files under ASan give no reports; a failed import changes nothing
+- [ ] Export, raw data round trip, name, volume, finetune, loop with limits checked
+- [ ] Several imported samples used in a saved module that plays
 
-## [ ] M6 Samples
+## [ ] M5 Playback control
 
-- [ ] Raw data round trip, limits, loops, undo
-- [ ] File loading never opens the downsample dialog; mutated sample files under ASan give no reports
-- [ ] Replacing a sample while it plays is safe
-- [ ] `write_sample` makes basic waveforms at a requested pitch, checked by zero crossings
+- [ ] Play song or pattern, stop, position, mute, solo, tempo; `BUSY` while a human records
+- [ ] The played notes are heard (captured audio); temporary settings never mark the song modified
 
-## [ ] M7 WAV rendering
+## [ ] M6 Safety and collaboration
 
-- [ ] Same song gives identical files twice
-- [ ] Progress, cancel and time limit work; playback has correct pitch after a cancelled render (U4)
-- [ ] Modules triggering U3 are refused; mutes are reported in the result
+- [ ] A human edit between an agent's read and write gives `CONFLICT`, tested with real key presses
+- [ ] Undo and checkpoints restore exactly
+- [ ] Path tests: `..`, symlinks out, relative paths, missing roots, no overwriting without a flag
+- [ ] The complete MVP scenario passes through MCP against the real tracker
 
-## [ ] M8 Composition and analysis tools
+## [ ] M7 Rendering and analysis
 
-- [ ] `transform_pattern`, `analyze_song`, `analyze_audio` as pure, tested Python
-- [ ] An agent composes a short complete tune from an empty song. **Owner evaluates the result.**
+- [ ] Same song renders to identical files twice; progress, cancel and time limit work; playback has the right pitch after a cancelled render (U4)
+- [ ] Modules triggering U3 are refused
+- [ ] Channel activity, pattern, song, sample and audio analysis, effect reference, as tested Python
+
+## [ ] M8 Documentation and distribution
+
+- [ ] Installation, start script, client setup, user guide, tool reference, troubleshooting, example prompts, example module
+- [ ] Tested from a fresh clone
 
 ## Later
 
-Pattern-to-sample, chord maker, selecting what the human sees, change notifications, packaging, macOS and Windows.
+Editing while the song plays (the audit found the audio lock sufficient; kept off at first as the brief asks), redo, pattern-to-sample, chord maker, change notifications, FLAC import, packaging, macOS and Windows.
+
+Needs the owner: response time with a covered window on the real desktop (D4), a test with Codex (`codex login`), and a listening review.
