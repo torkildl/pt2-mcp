@@ -113,8 +113,8 @@ def shared(tmp_path_factory):
     instance.start_api()
     yield instance
     instance.assert_healthy()
-    instance.apis[0].close()
     instance.quit()
+    instance.close()
 
 
 def test_oversized_line(shared):

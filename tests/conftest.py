@@ -1,3 +1,4 @@
+import contextlib
 import os
 import pathlib
 import shutil
@@ -50,7 +51,8 @@ class Tracker:
         return self.spawn([str(exe), *args], env=self.environment(**env), stdout=subprocess.PIPE, stderr=subprocess.STDOUT)
 
     def spawn(self, cmd: list[str], **kwargs) -> subprocess.Popen:
-        proc = subprocess.Popen(cmd, cwd=self.cwd, **kwargs)
+        # its own process group, because SDL shows error boxes from a forked child
+        proc = subprocess.Popen(cmd, cwd=self.cwd, start_new_session=True, **kwargs)
         self.procs.append(proc)
         return proc
 
@@ -85,7 +87,7 @@ class Tracker:
         if not os.path.exists(xvfb):
             pytest.skip("needs Xvfb (scripts/bootstrap-deps.sh)")
         read_fd, write_fd = os.pipe()
-        self.spawn([xvfb, "-displayfd", str(write_fd), "-screen", "0", "1024x800x24"], pass_fds=[write_fd],
+        self.spawn([xvfb, "-displayfd", str(write_fd), "-noreset", "-screen", "0", "1024x800x24"], pass_fds=[write_fd],
                    stderr=subprocess.DEVNULL)
         os.close(write_fd)
         with os.fdopen(read_fd) as pipe:
@@ -109,6 +111,17 @@ class Tracker:
         self.proc.send_signal(signal.SIGINT)
         assert self.proc.wait(timeout=10) == 0
 
+    def close(self) -> None:
+        for api in self.apis:
+            api.close()
+        for proc in reversed(self.procs):
+            with contextlib.suppress(ProcessLookupError):
+                os.killpg(proc.pid, signal.SIGKILL)
+            proc.communicate(timeout=10)
+        shutil.rmtree(self.runtime, ignore_errors=True)
+        if self.log.exists():
+            assert_clean(self.log.read_bytes())
+
     def assert_healthy(self) -> None:
         assert self.proc.poll() is None, "tracker died:\n" + self.log.read_text(errors="replace")[:4000]
         assert_clean(self.log.read_bytes())
@@ -118,12 +131,4 @@ class Tracker:
 def tracker(tmp_path):
     instance = Tracker(tmp_path)
     yield instance
-    for api in instance.apis:
-        api.close()
-    for proc in reversed(instance.procs):
-        if proc.poll() is None:
-            proc.kill()
-        proc.communicate(timeout=10)
-    shutil.rmtree(instance.runtime, ignore_errors=True)
-    if instance.log.exists():
-        assert_clean(instance.log.read_bytes())
+    instance.close()

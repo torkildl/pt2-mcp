@@ -9,6 +9,7 @@ from itertools import pairwise
 import pytest
 from conftest import assert_clean
 from modfile import square_wave_module
+from xinput import Keyboard
 
 
 @pytest.mark.parametrize("variant", ["release", "asan", "plain"])
@@ -43,6 +44,7 @@ def test_gui_renders_under_xvfb(tracker):
         pytest.skip("needs ImageMagick's import")
     display = tracker.start_display()
     tracker.start(variant="release", SDL_VIDEODRIVER="x11", DISPLAY=display)
+    Keyboard(display).focus("ProTracker")  # fails if there is no such window, but for instance an error box
     deadline = time.monotonic() + 15
     while True:
         shot = subprocess.run(["import", "-display", display, "-window", "root", "rgb:-"], capture_output=True, check=False,

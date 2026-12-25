@@ -21,6 +21,8 @@
 
 - Stop the tracker with SIGINT, not SIGTERM (UPSTREAM, U1). With unsaved changes SIGINT opens a dialog, so tests that modify must then use SIGKILL.
 - A process started with `&` in a non-interactive shell ignores SIGINT. Start it from Python.
+- Xvfb needs `-noreset`: otherwise it restarts when its last client leaves, and a tracker starting at that moment finds no display.
+- SDL shows error boxes from a forked child, so tests kill whole process groups.
 - Every wait needs a time limit. The `tracker` fixture kills what it started.
 
 ## What is tested where

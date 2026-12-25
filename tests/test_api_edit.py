@@ -106,9 +106,7 @@ def module_tracker(tmp_path_factory):
     api("load_module", path=str(instance.files / "a.mod"))
     yield api
     instance.assert_healthy()
-    api.close()
-    instance.proc.kill()
-    instance.proc.wait()
+    instance.close()
 
 
 def test_dry_run(api):
